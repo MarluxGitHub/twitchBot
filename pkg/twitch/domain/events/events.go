@@ -15,8 +15,12 @@ type Kind string
 const (
 	// KindDeathCounterChanged is published whenever a counter changes value.
 	KindDeathCounterChanged Kind = "death.counter.changed"
-	// KindStreamStats is published by the stats poller (M3).
+	// KindStreamStats is published by the stats poller when the live status,
+	// viewer count, title or game changes.
 	KindStreamStats Kind = "stream.stats"
+	// KindLatestFollower is published by the stats poller when a new most-recent
+	// follower is detected.
+	KindLatestFollower Kind = "latest.follower"
 )
 
 // Event is the envelope carried on the bus and marshalled to WebSocket clients.
@@ -40,4 +44,31 @@ func NewDeathCounterChanged(channel, name string, count int) Event {
 		Payload: DeathCounterChanged{Channel: channel, Name: name, Count: count},
 		Time:    time.Now(),
 	}
+}
+
+// StreamStats is the payload for KindStreamStats. When the channel is offline
+// Live is false and the remaining fields are zero. Overlays compute uptime
+// client-side from StartedAt so it ticks smoothly between polls.
+type StreamStats struct {
+	Live      bool      `json:"live"`
+	Viewers   int       `json:"viewers"`
+	StartedAt time.Time `json:"startedAt"`
+	Title     string    `json:"title"`
+	Game      string    `json:"game"`
+}
+
+// NewStreamStats builds a KindStreamStats event stamped now.
+func NewStreamStats(s StreamStats) Event {
+	return Event{Kind: KindStreamStats, Payload: s, Time: time.Now()}
+}
+
+// LatestFollower is the payload for KindLatestFollower.
+type LatestFollower struct {
+	Name  string `json:"name"`
+	Total int    `json:"total"`
+}
+
+// NewLatestFollower builds a KindLatestFollower event stamped now.
+func NewLatestFollower(f LatestFollower) Event {
+	return Event{Kind: KindLatestFollower, Payload: f, Time: time.Now()}
 }

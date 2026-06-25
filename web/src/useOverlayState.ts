@@ -6,8 +6,23 @@ export interface BusEvent {
   time: string
 }
 
+export interface StreamStats {
+  live: boolean
+  viewers: number
+  startedAt: string
+  title: string
+  game: string
+}
+
+export interface LatestFollower {
+  name: string
+  total: number
+}
+
 interface StateResponse {
   counters: Record<string, number>
+  stream?: StreamStats | null
+  latestFollower?: LatestFollower | null
 }
 
 interface DeathCounterChanged {
@@ -16,14 +31,23 @@ interface DeathCounterChanged {
   count: number
 }
 
+export interface OverlayState {
+  counters: Record<string, number>
+  stream: StreamStats | null
+  follower: LatestFollower | null
+  connected: boolean
+}
+
 /**
  * useOverlayState hydrates widget state from /api/state, then keeps it live over
  * the WebSocket. It reconnects with exponential backoff and re-hydrates on every
- * (re)connect, so the overlay self-heals after OBS scene switches or bot
- * restarts — even though the bus delivers best-effort deltas that may be dropped.
+ * (re)connect, so overlays self-heal after OBS scene switches or bot restarts —
+ * the bus delivers best-effort deltas that the snapshot reconciles.
  */
-export function useOverlayState() {
+export function useOverlayState(): OverlayState {
   const [counters, setCounters] = useState<Record<string, number>>({})
+  const [stream, setStream] = useState<StreamStats | null>(null)
+  const [follower, setFollower] = useState<LatestFollower | null>(null)
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
@@ -38,15 +62,26 @@ export function useOverlayState() {
         if (!res.ok) return
         const data = (await res.json()) as StateResponse
         setCounters(data.counters ?? {})
+        if (data.stream) setStream(data.stream)
+        if (data.latestFollower) setFollower(data.latestFollower)
       } catch {
         // Ignore — the socket reconnect loop will hydrate again on success.
       }
     }
 
     function apply(ev: BusEvent) {
-      if (ev.kind === 'death.counter.changed') {
-        const p = ev.payload as DeathCounterChanged
-        setCounters((prev) => ({ ...prev, [p.name]: p.count }))
+      switch (ev.kind) {
+        case 'death.counter.changed': {
+          const p = ev.payload as DeathCounterChanged
+          setCounters((prev) => ({ ...prev, [p.name]: p.count }))
+          break
+        }
+        case 'stream.stats':
+          setStream(ev.payload as StreamStats)
+          break
+        case 'latest.follower':
+          setFollower(ev.payload as LatestFollower)
+          break
       }
     }
 
@@ -83,5 +118,5 @@ export function useOverlayState() {
     }
   }, [])
 
-  return { counters, connected }
+  return { counters, stream, follower, connected }
 }

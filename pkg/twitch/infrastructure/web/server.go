@@ -28,17 +28,21 @@ type server struct {
 	addr     string
 	bus      events.Bus
 	counters store.CounterStore
+	// extraState contributes additional fields to /api/state (e.g. stream stats
+	// and the latest follower). May be nil.
+	extraState func() map[string]any
 }
 
-func NewServer(config *model.Config, bus events.Bus, counters store.CounterStore) Server {
+func NewServer(config *model.Config, bus events.Bus, counters store.CounterStore, extraState func() map[string]any) Server {
 	port := config.Server.Port
 	if port == 0 {
 		port = defaultPort
 	}
 	return &server{
-		addr:     fmt.Sprintf("127.0.0.1:%d", port),
-		bus:      bus,
-		counters: counters,
+		addr:       fmt.Sprintf("127.0.0.1:%d", port),
+		bus:        bus,
+		counters:   counters,
+		extraState: extraState,
 	}
 }
 
@@ -78,9 +82,13 @@ func (s *server) handler(ctx context.Context) http.Handler {
 // handleState returns the authoritative current state so a freshly opened (or
 // reconnecting) overlay can render before any bus deltas arrive.
 func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
+	state := map[string]any{"counters": s.counters.Snapshot()}
+	if s.extraState != nil {
+		for k, v := range s.extraState() {
+			state[k] = v
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"counters": s.counters.Snapshot(),
-	})
+	_ = json.NewEncoder(w).Encode(state)
 }

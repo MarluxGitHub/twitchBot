@@ -23,14 +23,18 @@ func (f *fakeIRC) SendMessage(channel, message string)             { f.sent = ap
 
 // fakeAPI returns canned stream info without hitting Helix.
 type fakeAPI struct {
-	info StreamInfo
+	info events.StreamStats
 	err  error
 }
 
-func (f *fakeAPI) SetToken(string)      {}
-func (f *fakeAPI) Client() *api.Client  { return nil }
-func (f *fakeAPI) StreamInfo(context.Context, string) (StreamInfo, error) {
+func (f *fakeAPI) SetToken(string)     {}
+func (f *fakeAPI) Client() *api.Client { return nil }
+func (f *fakeAPI) StreamInfo(context.Context, string) (events.StreamStats, error) {
 	return f.info, f.err
+}
+func (f *fakeAPI) UserID(context.Context, string) (string, error) { return "123", nil }
+func (f *fakeAPI) LatestFollower(context.Context, string) (events.LatestFollower, bool, error) {
+	return events.LatestFollower{}, false, nil
 }
 
 func msg(text string, perm Permission) irc.ChatMessage {
@@ -164,7 +168,7 @@ func TestCustomCommands(t *testing.T) {
 
 func TestUptimeCommand(t *testing.T) {
 	started := time.Now().Add(-90 * time.Minute)
-	svc, _, _, _ := newTestService(t, &fakeAPI{info: StreamInfo{Live: true, StartedAt: started}})
+	svc, _, _, _ := newTestService(t, &fakeAPI{info: events.StreamStats{Live: true, StartedAt: started}})
 	fake := &fakeIRC{}
 
 	svc.HandleCommand(fake, msg("!uptime", PermEveryone))
@@ -173,7 +177,7 @@ func TestUptimeCommand(t *testing.T) {
 	}
 
 	// Offline path.
-	svcOff, _, _, _ := newTestService(t, &fakeAPI{info: StreamInfo{Live: false}})
+	svcOff, _, _, _ := newTestService(t, &fakeAPI{info: events.StreamStats{Live: false}})
 	off := &fakeIRC{}
 	svcOff.HandleCommand(off, msg("!uptime", PermEveryone))
 	if len(off.sent) != 1 || off.sent[0] != "chan is currently offline." {

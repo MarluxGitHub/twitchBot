@@ -32,6 +32,7 @@ type ChatBotImpl struct {
 	ircService   service.IRCService
 	apiService   service.APIService
 	oauthService service.OAuth2Service
+	statsService service.StatsService
 	webServer    web.Server
 }
 
@@ -64,7 +65,7 @@ func (t *ChatBotImpl) Start() error {
 	})
 
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 
 	go func() {
 		defer wg.Done()
@@ -72,6 +73,11 @@ func (t *ChatBotImpl) Start() error {
 			fmt.Printf("irc: %v\n", err)
 			cancel()
 		}
+	}()
+
+	go func() {
+		defer wg.Done()
+		t.statsService.Run(ctx)
 	}()
 
 	go func() {
@@ -111,12 +117,20 @@ func NewChatBot() (ChatBot, error) {
 
 	apiService := service.NewAPIService(config)
 	commandService := service.NewCommandService(config, bus, counters, customCommands, quotes, apiService)
+	statsService := service.NewStatsService(config, bus, apiService)
+
+	// /api/state serves counters plus the live stats snapshot for overlay hydration.
+	extraState := func() map[string]any {
+		snap := statsService.Snapshot()
+		return map[string]any{"stream": snap.Stream, "latestFollower": snap.LatestFollower}
+	}
 
 	return &ChatBotImpl{
 		config:       config,
 		ircService:   service.NewIRCService(config, commandService),
 		apiService:   apiService,
 		oauthService: service.NewOAuth2Service(config, configService),
-		webServer:    web.NewServer(config, bus, counters),
+		statsService: statsService,
+		webServer:    web.NewServer(config, bus, counters, extraState),
 	}, nil
 }

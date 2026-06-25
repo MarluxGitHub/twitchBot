@@ -380,7 +380,7 @@ func (t *CommandServiceImpl) varResolver(c CommandContext) func(string) (string,
 	}
 }
 
-func (t *CommandServiceImpl) streamInfo(login string) (StreamInfo, error) {
+func (t *CommandServiceImpl) streamInfo(login string) (events.StreamStats, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helixTimeout)
 	defer cancel()
 	return t.api.StreamInfo(ctx, login)

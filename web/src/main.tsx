@@ -1,6 +1,8 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { DeathCounter } from './widgets/DeathCounter'
+import { StatsWidget } from './widgets/StatsWidget'
+import { FollowerWidget } from './widgets/FollowerWidget'
 import './styles.css'
 
 /**
@@ -12,6 +14,10 @@ function Overlay() {
   switch (window.location.pathname) {
     case '/overlay/deaths':
       return <DeathCounter />
+    case '/overlay/stats':
+      return <StatsWidget />
+    case '/overlay/follower':
+      return <FollowerWidget />
     default:
       return (
         <div className="overlay-index">
@@ -19,6 +25,12 @@ function Overlay() {
           <ul>
             <li>
               <a href="/overlay/deaths">/overlay/deaths</a> — Death counter
+            </li>
+            <li>
+              <a href="/overlay/stats">/overlay/stats</a> — Uptime &amp; viewers
+            </li>
+            <li>
+              <a href="/overlay/follower">/overlay/follower</a> — Latest follower
             </li>
           </ul>
         </div>
