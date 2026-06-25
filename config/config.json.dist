@@ -2,10 +2,8 @@
     "twitch": {
         "username": "...",
         "clientId": "...",
-        "clientSecret: "...",
-        "channel": "...",
-        "autorisationCode": "..."
-
-
+        "clientSecret": "...",
+        "authorizationCode": "...",
+        "channel": "..."
     }
 }

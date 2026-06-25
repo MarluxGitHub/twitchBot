@@ -68,10 +68,6 @@ func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) {
 }
 
 func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
-	// Schreibe die OAuth2-Daten im gewünschten Format in die oAuthConf.json
-	viper.SetConfigType("json")
-	viper.SetConfigFile(filepath)
-
 	// Erstelle eine Map, die dem gewünschten JSON-Format entspricht
 	data := map[string]any{
 		"accessToken":  oauth2.AccessToken,
@@ -81,7 +77,8 @@ func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
 
 	// Schreibe die Map direkt in die Datei
 	// Wir verwenden hier die Standardbibliothek, um das Format exakt zu steuern
-	file, err := os.Create(oAuthConfFile)
+	// In denselben Pfad schreiben, aus dem auch gelesen wurde (siehe GetOAuth2Config)
+	file, err := os.Create(filepath)
 	if err != nil {
 		return err
 	}
