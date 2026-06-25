@@ -18,6 +18,23 @@ const (
 	PermBroadcaster
 )
 
+// roleString renders a Permission as a lower-case role label for overlays
+// ("" for a regular viewer).
+func roleString(p Permission) string {
+	switch p {
+	case PermBroadcaster:
+		return "broadcaster"
+	case PermModerator:
+		return "moderator"
+	case PermVIP:
+		return "vip"
+	case PermSubscriber:
+		return "subscriber"
+	default:
+		return ""
+	}
+}
+
 // senderPermission maps a chat sender's badges to the highest role they hold.
 func senderPermission(s irc.ChatSender) Permission {
 	switch {

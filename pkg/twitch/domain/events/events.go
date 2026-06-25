@@ -21,6 +21,11 @@ const (
 	// KindLatestFollower is published by the stats poller when a new most-recent
 	// follower is detected.
 	KindLatestFollower Kind = "latest.follower"
+	// KindChatActivity is published for every (non-bot) chat message so presence
+	// overlays (the Critter World) can spawn/refresh a per-chatter avatar.
+	KindChatActivity Kind = "chat.activity"
+	// KindHype is published by !hype to make the overlay react (everyone cheers).
+	KindHype Kind = "hype"
 )
 
 // Event is the envelope carried on the bus and marshalled to WebSocket clients.
@@ -71,4 +76,26 @@ type LatestFollower struct {
 // NewLatestFollower builds a KindLatestFollower event stamped now.
 func NewLatestFollower(f LatestFollower) Event {
 	return Event{Kind: KindLatestFollower, Payload: f, Time: time.Now()}
+}
+
+// ChatActivity is the payload for KindChatActivity. Role is one of
+// "broadcaster", "moderator", "vip", "subscriber" or "" (a regular viewer).
+type ChatActivity struct {
+	User string `json:"user"`
+	Role string `json:"role"`
+}
+
+// NewChatActivity builds a KindChatActivity event stamped now.
+func NewChatActivity(user, role string) Event {
+	return Event{Kind: KindChatActivity, Payload: ChatActivity{User: user, Role: role}, Time: time.Now()}
+}
+
+// Hype is the payload for KindHype.
+type Hype struct {
+	By string `json:"by"`
+}
+
+// NewHype builds a KindHype event stamped now.
+func NewHype(by string) Event {
+	return Event{Kind: KindHype, Payload: Hype{By: by}, Time: time.Now()}
 }

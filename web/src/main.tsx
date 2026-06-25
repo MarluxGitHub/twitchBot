@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { DeathCounter } from './widgets/DeathCounter'
 import { StatsWidget } from './widgets/StatsWidget'
 import { FollowerWidget } from './widgets/FollowerWidget'
+import { CritterWorld } from './widgets/CritterWorld'
 import './styles.css'
 
 /**
@@ -18,6 +19,8 @@ function Overlay() {
       return <StatsWidget />
     case '/overlay/follower':
       return <FollowerWidget />
+    case '/overlay/critters':
+      return <CritterWorld />
     default:
       return (
         <div className="overlay-index">
@@ -31,6 +34,9 @@ function Overlay() {
             </li>
             <li>
               <a href="/overlay/follower">/overlay/follower</a> — Latest follower
+            </li>
+            <li>
+              <a href="/overlay/critters">/overlay/critters</a> — Chat Critter World
             </li>
           </ul>
         </div>

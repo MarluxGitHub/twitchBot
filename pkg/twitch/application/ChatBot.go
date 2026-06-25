@@ -127,7 +127,7 @@ func NewChatBot() (ChatBot, error) {
 
 	return &ChatBotImpl{
 		config:       config,
-		ircService:   service.NewIRCService(config, commandService),
+		ircService:   service.NewIRCService(config, commandService, bus),
 		apiService:   apiService,
 		oauthService: service.NewOAuth2Service(config, configService),
 		statsService: statsService,

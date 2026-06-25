@@ -127,6 +127,114 @@ body,
   color: #c9a4ff;
 }
 
+/* Chat Critter World */
+.critter-world {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.critter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+}
+
+/* Entrance animation lives on an inner wrapper so it never fights the
+   per-frame translate applied to .critter by the animation loop. */
+.critter__in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: bottom center;
+  animation: critter-in 0.45s cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+
+.critter__flip {
+  transform: scaleX(var(--dir, 1));
+}
+
+.critter__body {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.critter__name {
+  margin-top: 2px;
+  font: 700 14px/1 'Segoe UI', system-ui, sans-serif;
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 9px;
+  white-space: nowrap;
+  background: hsla(var(--hue, 210), 70%, 45%, 0.6);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* Subtle role flair. */
+.critter--broadcaster .critter__name {
+  background: linear-gradient(hsla(45, 90%, 50%, 0.75), hsla(36, 90%, 45%, 0.75));
+}
+.critter--moderator .critter__name {
+  box-shadow: 0 0 0 2px hsla(120, 70%, 45%, 0.6);
+}
+.critter--subscriber .critter__name {
+  box-shadow: 0 0 0 2px hsla(265, 80%, 60%, 0.6);
+}
+
+.critter__spark {
+  position: absolute;
+  top: -20px;
+  font: 800 14px/1 'Segoe UI', system-ui, sans-serif;
+  color: #ffe27a;
+  white-space: nowrap;
+  opacity: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.critter--celebrate .critter__spark {
+  opacity: 1;
+  animation: spark-float 1s ease-in-out infinite;
+}
+.critter--celebrate .critter__body {
+  animation: critter-pop 0.6s ease infinite;
+}
+
+@keyframes critter-in {
+  from {
+    opacity: 0;
+    transform: scale(0.2) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes critter-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+@keyframes spark-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(-6px);
+    opacity: 0.6;
+  }
+}
+
 .overlay-index {
   color: #eee;
   padding: 2rem;

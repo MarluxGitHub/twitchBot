@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 
 	"github.com/adeithe/go-twitch"
@@ -30,6 +31,7 @@ type IRCService interface {
 type IRCServiceImpl struct {
 	config         *model.Config
 	commandService CommandService
+	bus            events.Bus
 
 	mu     sync.RWMutex
 	token  string
@@ -82,6 +84,15 @@ func (t *IRCServiceImpl) onShardMessage(shard int, message irc.ChatMessage) {
 	if strings.EqualFold(message.Sender.Username, t.config.Twitch.Username) {
 		return
 	}
+
+	// Publish presence for every message so the Critter World overlay can spawn
+	// and keep a per-chatter avatar alive.
+	name := message.Sender.DisplayName
+	if name == "" {
+		name = message.Sender.Username
+	}
+	t.bus.Publish(events.NewChatActivity(name, roleString(senderPermission(message.Sender))))
+
 	if strings.HasPrefix(message.Text, "!") {
 		t.commandService.HandleCommand(t, message)
 	}
@@ -125,9 +136,10 @@ func (t *IRCServiceImpl) SendMessage(channel, message string) {
 	writer.Say(channel, message)
 }
 
-func NewIRCService(config *model.Config, commandService CommandService) IRCService {
+func NewIRCService(config *model.Config, commandService CommandService, bus events.Bus) IRCService {
 	return &IRCServiceImpl{
 		config:         config,
 		commandService: commandService,
+		bus:            bus,
 	}
 }

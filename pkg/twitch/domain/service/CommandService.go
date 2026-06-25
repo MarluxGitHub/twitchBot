@@ -133,6 +133,7 @@ func (t *CommandServiceImpl) builtins() []*Command {
 		{Name: "game", Cooldown: 5 * time.Second, Handler: t.handleGame},
 		{Name: "quote", Cooldown: 3 * time.Second, Handler: t.handleQuote},
 		{Name: "commands", Aliases: []string{"help"}, Cooldown: 10 * time.Second, Handler: t.handleCommandsList},
+		{Name: "hype", Cooldown: 5 * time.Second, Handler: t.handleHype},
 		{Name: "so", Aliases: []string{"shoutout"}, MinPermission: PermModerator, Handler: t.handleShoutout},
 		{Name: "addcom", MinPermission: PermModerator, Handler: t.handleAddCom},
 		{Name: "editcom", MinPermission: PermModerator, Handler: t.handleEditCom},
@@ -270,6 +271,12 @@ func (t *CommandServiceImpl) handleQuote(c CommandContext) {
 			c.Reply(fmt.Sprintf("No quote #%d.", id))
 		}
 	}
+}
+
+// handleHype fires a hype event that makes every critter on the overlay cheer.
+func (t *CommandServiceImpl) handleHype(c CommandContext) {
+	t.bus.Publish(events.NewHype(c.Message.Sender.DisplayName))
+	c.Reply(fmt.Sprintf("%s started a HYPE! ✨ everyone cheer!", c.Message.Sender.DisplayName))
 }
 
 func (t *CommandServiceImpl) handleCommandsList(c CommandContext) {

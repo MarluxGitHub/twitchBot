@@ -166,6 +166,38 @@ func TestCustomCommands(t *testing.T) {
 	}
 }
 
+func TestHypeCommand(t *testing.T) {
+	svc, _, _, bus := newTestService(t, &fakeAPI{})
+	evCh, unsub := bus.Subscribe()
+	defer unsub()
+	fake := &fakeIRC{}
+
+	svc.HandleCommand(fake, msg("!hype", PermEveryone))
+	select {
+	case ev := <-evCh:
+		if ev.Kind != events.KindHype {
+			t.Fatalf("event kind = %q, want %q", ev.Kind, events.KindHype)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected a hype event")
+	}
+}
+
+func TestRoleString(t *testing.T) {
+	cases := map[Permission]string{
+		PermBroadcaster: "broadcaster",
+		PermModerator:   "moderator",
+		PermVIP:         "vip",
+		PermSubscriber:  "subscriber",
+		PermEveryone:    "",
+	}
+	for p, want := range cases {
+		if got := roleString(p); got != want {
+			t.Errorf("roleString(%d) = %q, want %q", p, got, want)
+		}
+	}
+}
+
 func TestUptimeCommand(t *testing.T) {
 	started := time.Now().Add(-90 * time.Minute)
 	svc, _, _, _ := newTestService(t, &fakeAPI{info: events.StreamStats{Live: true, StartedAt: started}})
