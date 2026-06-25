@@ -1,109 +1,126 @@
 package service
 
 import (
+	"context"
 	"fmt"
-	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
+
+	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 
 	"github.com/adeithe/go-twitch"
 	"github.com/adeithe/go-twitch/irc"
 )
 
+const welcomeInterval = 10 * time.Minute
+
 type IRCService interface {
-	Connect(string) error
+	// Connect opens the chat connections and blocks until ctx is cancelled.
+	Connect(ctx context.Context, token string) error
+	// SetToken stores the latest access token for use on (re)connect.
+	SetToken(token string)
+	// SendMessage posts message to channel (a bare channel name without '#').
 	SendMessage(channel, message string)
 }
 
 type IRCServiceImpl struct {
 	config         *model.Config
 	commandService CommandService
-	apiService     APIService
 
-	writer      *irc.Conn
-	reader      *irc.Client
-	stopWelcome chan struct{}
+	mu     sync.RWMutex
+	token  string
+	writer *irc.Conn
+	reader *irc.Client
 }
 
-func (t *IRCServiceImpl) Connect(outhAuthToken string) error {
-	sc := make(chan os.Signal, 1)
-	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP)
+func (t *IRCServiceImpl) SetToken(token string) {
+	t.mu.Lock()
+	t.token = token
+	t.mu.Unlock()
+}
+
+func (t *IRCServiceImpl) Connect(ctx context.Context, token string) error {
+	t.SetToken(token)
 
 	writer := &irc.Conn{}
-	writer.SetLogin(t.config.Twitch.Username, "oauth:"+outhAuthToken)
-
+	writer.SetLogin(t.config.Twitch.Username, "oauth:"+token)
 	if err := writer.Connect(); err != nil {
-		panic("failed to start writer")
+		return fmt.Errorf("irc writer connect: %w", err)
 	}
 
 	reader := twitch.IRC()
-
 	if err := reader.Join(t.config.Twitch.Channel); err != nil {
-		panic(err)
+		writer.Close()
+		return fmt.Errorf("irc reader join %q: %w", t.config.Twitch.Channel, err)
 	}
 
+	t.mu.Lock()
 	t.writer = writer
 	t.reader = reader
+	t.mu.Unlock()
 
+	reader.OnShardMessage(t.onShardMessage)
 	fmt.Println("Connected to IRC!")
 
-	reader.OnShardMessage(t.onShardRawMessage)
+	welcomeDone := make(chan struct{})
+	go t.runWelcome(ctx, welcomeDone)
 
-	t.stopWelcome = make(chan struct{})
-	go t.botWelcomeMessage()
-
-	<-sc
-	close(t.stopWelcome)
-	fmt.Println("Stopping...")
+	<-ctx.Done()
+	<-welcomeDone
+	fmt.Println("Stopping IRC…")
 	reader.Close()
 	writer.Close()
-
 	return nil
 }
 
-func (t *IRCServiceImpl) onShardRawMessage(shard int, message irc.ChatMessage) {
-	if message.Sender.IsModerator {
+func (t *IRCServiceImpl) onShardMessage(shard int, message irc.ChatMessage) {
+	// Never react to our own messages — prevents command/self-trigger loops.
+	if strings.EqualFold(message.Sender.Username, t.config.Twitch.Username) {
 		return
 	}
-
 	if strings.HasPrefix(message.Text, "!") {
 		t.commandService.HandleCommand(t, message)
-
 	}
 }
 
-func (t *IRCServiceImpl) botWelcomeMessage() {
+// runWelcome posts the welcome message immediately and then every
+// welcomeInterval until ctx is cancelled, closing done on exit.
+func (t *IRCServiceImpl) runWelcome(ctx context.Context, done chan<- struct{}) {
+	defer close(done)
+
+	ticker := time.NewTicker(welcomeInterval)
+	defer ticker.Stop()
+
+	t.sayWelcome()
 	for {
 		select {
-		case <-t.stopWelcome:
+		case <-ctx.Done():
 			return
-		default:
-			t.writer.Sayf(t.config.Twitch.Channel, "Welcome on the Channel. I'm ModMilli on the Duty. If you like what you see, feel free to follow! DinoDance")
-			// 10 Minuten warten oder früher abbrechen
-			select {
-			case <-t.stopWelcome:
-				return
-			case <-time.After(10 * time.Minute):
-			}
+		case <-ticker.C:
+			t.sayWelcome()
 		}
 	}
+}
 
+func (t *IRCServiceImpl) sayWelcome() {
+	t.SendMessage(t.config.Twitch.Channel,
+		"Welcome to the channel! I'm ModMilli on duty. If you like what you see, feel free to follow! DinoDance")
 }
 
 func (t *IRCServiceImpl) SendMessage(channel, message string) {
-	t.writer.Say(channel, message)
+	t.mu.RLock()
+	writer := t.writer
+	t.mu.RUnlock()
+	if writer == nil {
+		return
+	}
+	writer.Say(channel, message)
 }
 
-func NewIRCService(
-	config *model.Config,
-	apiService APIService,
-) IRCService {
+func NewIRCService(config *model.Config, commandService CommandService) IRCService {
 	return &IRCServiceImpl{
 		config:         config,
-		commandService: NewCommandService(),
-		apiService:     apiService,
+		commandService: commandService,
 	}
 }

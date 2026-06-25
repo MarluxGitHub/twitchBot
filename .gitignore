@@ -3,3 +3,11 @@ cmd/bot/oAuthConf.json
 /bot.exe
 oAuthConf.json
 /CLAUDE.md
+
+# Runtime state (persisted counters etc.)
+/data/
+
+# Frontend
+/web/node_modules/
+# Vite build output is emitted into the Go web package for go:embed
+/pkg/twitch/infrastructure/web/dist/

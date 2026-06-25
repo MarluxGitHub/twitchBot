@@ -1,0 +1,86 @@
+// Package web hosts the HTTP/WebSocket server that drives the OBS overlay
+// widgets. It serves the built frontend (embedded in prod builds), exposes a
+// /api/state snapshot for hydration, and pushes bus events to connected
+// browsers over /ws.
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/store"
+)
+
+const defaultPort = 8080
+
+// Server runs the overlay HTTP/WebSocket server until its context is cancelled.
+type Server interface {
+	Run(ctx context.Context) error
+}
+
+type server struct {
+	addr     string
+	bus      events.Bus
+	counters store.CounterStore
+}
+
+func NewServer(config *model.Config, bus events.Bus, counters store.CounterStore) Server {
+	port := config.Server.Port
+	if port == 0 {
+		port = defaultPort
+	}
+	return &server{
+		addr:     fmt.Sprintf("127.0.0.1:%d", port),
+		bus:      bus,
+		counters: counters,
+	}
+}
+
+func (s *server) Run(ctx context.Context) error {
+	httpServer := &http.Server{Addr: s.addr, Handler: s.handler(ctx)}
+
+	errc := make(chan error, 1)
+	go func() {
+		fmt.Printf("Overlay server listening on http://%s\n", s.addr)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return httpServer.Shutdown(shutdownCtx)
+	case err := <-errc:
+		return err
+	}
+}
+
+// handler starts the broadcast hub (tied to ctx) and returns the HTTP routes.
+func (s *server) handler(ctx context.Context) http.Handler {
+	hub := newHub(s.bus)
+	go hub.run(ctx)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws", hub.handleWS)
+	mux.HandleFunc("GET /api/state", s.handleState)
+	registerStatic(mux) // build-tag specific: dev placeholder vs embedded SPA
+	return mux
+}
+
+// handleState returns the authoritative current state so a freshly opened (or
+// reconnecting) overlay can render before any bus deltas arrive.
+func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"counters": s.counters.Snapshot(),
+	})
+}

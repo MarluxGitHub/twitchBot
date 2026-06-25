@@ -1,41 +1,84 @@
 package application
 
 import (
-	"marluxGitHub/twitchbot/pkg/twitch/domain/service"
+	"context"
+	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"sync"
 	"syscall"
+
+	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/service"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/store"
+	"marluxGitHub/twitchbot/pkg/twitch/infrastructure/web"
 )
+
+// counterStorePath is where counters (death counter, …) are persisted.
+var counterStorePath = filepath.Join("data", "counters.json")
 
 type ChatBot interface {
 	Start() error
 }
 
 type ChatBotImpl struct {
-	ircService    service.IRCService
-	apiService    service.APIService
-	configService service.ConfigService
-	oauthService  service.OAuth2Service
+	config       *model.Config
+	ircService   service.IRCService
+	apiService   service.APIService
+	oauthService service.OAuth2Service
+	webServer    web.Server
 }
 
+// Start wires up shutdown, authenticates, and runs the IRC bot and overlay
+// server concurrently until an OS signal arrives.
 func (t *ChatBotImpl) Start() error {
-
-	oauthToken, err := t.oauthService.GetOAuth2Token()
-
+	token, err := t.oauthService.Token()
 	if err != nil {
 		return err
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Single signal handler for the whole process.
 	sc := make(chan os.Signal, 1)
 	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP)
+	go func() {
+		<-sc
+		fmt.Println("Shutting down…")
+		cancel()
+	}()
 
-	t.apiService.SetAuthToken(oauthToken)
-	t.apiService.Connect()
+	// Authenticate the Helix client and keep the token fresh, propagating each
+	// refreshed token to the consumers that need it.
+	t.apiService.SetToken(token)
+	go t.oauthService.Run(ctx, func(refreshed string) {
+		t.apiService.SetToken(refreshed)
+		t.ircService.SetToken(refreshed)
+	})
 
-	go t.ircService.Connect(oauthToken)
+	var wg sync.WaitGroup
+	wg.Add(2)
 
-	<-sc
+	go func() {
+		defer wg.Done()
+		if err := t.ircService.Connect(ctx, token); err != nil {
+			fmt.Printf("irc: %v\n", err)
+			cancel()
+		}
+	}()
 
+	go func() {
+		defer wg.Done()
+		if err := t.webServer.Run(ctx); err != nil {
+			fmt.Printf("web: %v\n", err)
+			cancel()
+		}
+	}()
+
+	wg.Wait()
 	return nil
 }
 
@@ -43,22 +86,24 @@ func NewChatBot() (ChatBot, error) {
 	configService := service.NewConfigService()
 
 	config, err := configService.LoadConfig()
-
 	if err != nil {
 		return nil, err
 	}
 
-	oauthService := service.NewOAuth2Service(
-		config,
-		configService)
+	bus := events.NewBus()
 
-	apiService := service.NewAPIService(config)
-	ircService := service.NewIRCService(config, apiService)
+	counters, err := store.NewJSONCounterStore(counterStorePath)
+	if err != nil {
+		return nil, err
+	}
+
+	commandService := service.NewCommandService(config, bus, counters)
 
 	return &ChatBotImpl{
-		configService: configService,
-		oauthService:  oauthService,
-		ircService:    ircService,
-		apiService:    apiService,
+		config:       config,
+		ircService:   service.NewIRCService(config, commandService),
+		apiService:   service.NewAPIService(config),
+		oauthService: service.NewOAuth2Service(config, configService),
+		webServer:    web.NewServer(config, bus, counters),
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 	"os"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -13,7 +14,10 @@ const (
 	oAuthConfFile = "oAuthConf.json"
 )
 
-var filepath string = oAuthConfFile
+// oauthConfigPath is the path the OAuth token file was last read from / will be
+// written to. It is updated by GetOAuth2Config when it falls back to the
+// alternate location so writes go to the same place.
+var oauthConfigPath = oAuthConfFile
 
 type ConfigService interface {
 	LoadConfig() (*model.Config, error)
@@ -39,16 +43,19 @@ func (t *ConfigServiceImpl) LoadConfig() (*model.Config, error) {
 		return nil, err
 	}
 
+	// Normalize the channel to a bare name; the IRC layer adds the leading '#'.
+	config.Twitch.Channel = strings.TrimPrefix(config.Twitch.Channel, "#")
+
 	return &config, nil
 }
 
 func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) {
-	viper.SetConfigFile(filepath)
+	viper.SetConfigFile(oauthConfigPath)
 
 	if err := viper.ReadInConfig(); err != nil {
 		// Wenn die Konfigurationsdatei nicht existiert, teste anderen Pfad
-		filepath = "cmd/bot/" + oAuthConfFile
-		viper.SetConfigFile(filepath)
+		oauthConfigPath = "cmd/bot/" + oAuthConfFile
+		viper.SetConfigFile(oauthConfigPath)
 
 		if err := viper.ReadInConfig(); err != nil {
 			fmt.Printf("config not found")
@@ -78,7 +85,7 @@ func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
 	// Schreibe die Map direkt in die Datei
 	// Wir verwenden hier die Standardbibliothek, um das Format exakt zu steuern
 	// In denselben Pfad schreiben, aus dem auch gelesen wurde (siehe GetOAuth2Config)
-	file, err := os.Create(filepath)
+	file, err := os.Create(oauthConfigPath)
 	if err != nil {
 		return err
 	}

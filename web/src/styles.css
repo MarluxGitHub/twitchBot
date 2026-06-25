@@ -1,0 +1,68 @@
+:root {
+  color-scheme: dark;
+}
+
+/* OBS browser sources render on a transparent canvas — keep the background
+   clear so only the widget shows. */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.death-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.4em 0.8em;
+  font-size: 48px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 14px;
+}
+
+.death-counter__label {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+  font-size: 0.55em;
+}
+
+.death-counter__value {
+  display: inline-block;
+  min-width: 1.5ch;
+  text-align: right;
+  color: #ff4d4d;
+  transition: color 0.2s ease;
+}
+
+.death-counter__value.is-pulse {
+  animation: death-pop 0.35s ease;
+}
+
+@keyframes death-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.4);
+    color: #fff;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.overlay-index {
+  color: #eee;
+  padding: 2rem;
+}
+
+.overlay-index a {
+  color: #8ab4f8;
+}
