@@ -1,14 +1,21 @@
 package main
 
-import "marluxGitHub/twitchbot/pkg/twitch/application"
+import (
+	"fmt"
+	"os"
+
+	"marluxGitHub/twitchbot/pkg/twitch/application"
+)
 
 func main() {
-	// Initialize ConfigService
 	chatBot, err := application.NewChatBot()
-
 	if err != nil {
-		panic(err)
+		fmt.Fprintln(os.Stderr, "fatal:", err)
+		os.Exit(1)
 	}
 
-	chatBot.Start()
+	if err := chatBot.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "fatal:", err)
+		os.Exit(1)
+	}
 }

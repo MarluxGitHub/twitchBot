@@ -2,6 +2,7 @@ package oauth2client
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 	"net/http"
@@ -81,6 +82,13 @@ func doRequest(form string) (*model.OAuth, error) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
+	}
+
+	// Twitch returns a JSON error body (e.g. invalid/expired refresh token) with
+	// a non-2xx status but no token fields. Surface it instead of silently
+	// returning an empty token.
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("twitch oauth token request failed: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var oauth2Response OAuth2Response
