@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sync"
 )
 
@@ -16,10 +15,8 @@ type jsonCounterStore struct {
 // NewJSONCounterStore loads counters from path (creating parent dirs as needed)
 // and returns a CounterStore that persists every mutation back to that file.
 func NewJSONCounterStore(path string) (CounterStore, error) {
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, err
-		}
+	if err := ensureDir(path); err != nil {
+		return nil, err
 	}
 	s := &jsonCounterStore{path: path, counters: map[string]int{}}
 	if err := s.load(); err != nil {
@@ -42,27 +39,9 @@ func (s *jsonCounterStore) load() error {
 	return json.Unmarshal(data, &s.counters)
 }
 
-// flush writes the in-memory counters to disk atomically (temp file + rename so
-// a crash mid-write cannot corrupt the file). The caller must hold s.mu.
+// flush writes the in-memory counters to disk atomically. Caller holds s.mu.
 func (s *jsonCounterStore) flush() error {
-	data, err := json.MarshalIndent(s.counters, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".counters-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op once the rename below succeeds
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, s.path)
+	return writeJSONAtomic(s.path, s.counters)
 }
 
 func (s *jsonCounterStore) Get(name string) int {

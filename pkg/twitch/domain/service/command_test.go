@@ -10,6 +10,7 @@ import (
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/store"
 
+	"github.com/adeithe/go-twitch/api"
 	"github.com/adeithe/go-twitch/irc"
 )
 
@@ -19,6 +20,18 @@ type fakeIRC struct{ sent []string }
 func (f *fakeIRC) Connect(ctx context.Context, token string) error { return nil }
 func (f *fakeIRC) SetToken(token string)                           {}
 func (f *fakeIRC) SendMessage(channel, message string)             { f.sent = append(f.sent, message) }
+
+// fakeAPI returns canned stream info without hitting Helix.
+type fakeAPI struct {
+	info StreamInfo
+	err  error
+}
+
+func (f *fakeAPI) SetToken(string)      {}
+func (f *fakeAPI) Client() *api.Client  { return nil }
+func (f *fakeAPI) StreamInfo(context.Context, string) (StreamInfo, error) {
+	return f.info, f.err
+}
 
 func msg(text string, perm Permission) irc.ChatMessage {
 	s := irc.ChatSender{Username: "viewer", DisplayName: "Viewer"}
@@ -33,6 +46,28 @@ func msg(text string, perm Permission) irc.ChatMessage {
 		s.IsSubscriber = true
 	}
 	return irc.ChatMessage{Text: text, Channel: "chan", Sender: s}
+}
+
+func newTestService(t *testing.T, api APIService) (CommandService, store.CounterStore, store.CommandStore, events.Bus) {
+	t.Helper()
+	dir := t.TempDir()
+	counters, err := store.NewJSONCounterStore(filepath.Join(dir, "counters.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmds, err := store.NewJSONCommandStore(filepath.Join(dir, "commands.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quotes, err := store.NewJSONQuoteStore(filepath.Join(dir, "quotes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &model.Config{}
+	cfg.Twitch.Channel = "chan"
+	bus := events.NewBus()
+	svc := NewCommandService(cfg, bus, counters, cmds, quotes, api)
+	return svc, counters, cmds, bus
 }
 
 func TestSenderPermission(t *testing.T) {
@@ -55,18 +90,9 @@ func TestSenderPermission(t *testing.T) {
 }
 
 func TestDeathsCommand(t *testing.T) {
-	counters, err := store.NewJSONCounterStore(filepath.Join(t.TempDir(), "counters.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := &model.Config{}
-	cfg.Twitch.Channel = "chan"
-
-	bus := events.NewBus()
+	svc, counters, _, bus := newTestService(t, &fakeAPI{})
 	evCh, unsub := bus.Subscribe()
 	defer unsub()
-
-	svc := NewCommandService(cfg, bus, counters)
 	fake := &fakeIRC{}
 
 	// A viewer must not be able to change the counter.
@@ -99,5 +125,58 @@ func TestDeathsCommand(t *testing.T) {
 	svc.HandleCommand(fake, msg("!deaths 10", PermBroadcaster))
 	if got := counters.Get(counterDeaths); got != 10 {
 		t.Fatalf("after set, counter = %d, want 10", got)
+	}
+}
+
+func TestCustomCommands(t *testing.T) {
+	svc, _, cmds, _ := newTestService(t, &fakeAPI{})
+	fake := &fakeIRC{}
+
+	// A viewer cannot add a command.
+	svc.HandleCommand(fake, msg("!addcom hi hello $user", PermEveryone))
+	if _, ok := cmds.Get("hi"); ok {
+		t.Fatal("viewer was able to add a command")
+	}
+
+	// A moderator adds it, then anyone can invoke it (with interpolation).
+	svc.HandleCommand(fake, msg("!addcom hi hello $user", PermModerator))
+	if r, ok := cmds.Get("hi"); !ok || r != "hello $user" {
+		t.Fatalf("stored response = (%q, %v), want (\"hello $user\", true)", r, ok)
+	}
+	fake.sent = nil
+	svc.HandleCommand(fake, msg("!hi", PermEveryone))
+	if len(fake.sent) != 1 || fake.sent[0] != "hello Viewer" {
+		t.Fatalf("custom command sent %v, want [hello Viewer]", fake.sent)
+	}
+
+	// Built-ins cannot be shadowed by custom commands.
+	svc.HandleCommand(fake, msg("!addcom deaths nope", PermModerator))
+	if _, ok := cmds.Get("deaths"); ok {
+		t.Fatal("a built-in command was overwritten")
+	}
+
+	// Deleting works.
+	svc.HandleCommand(fake, msg("!delcom hi", PermModerator))
+	if _, ok := cmds.Get("hi"); ok {
+		t.Fatal("delcom did not remove the command")
+	}
+}
+
+func TestUptimeCommand(t *testing.T) {
+	started := time.Now().Add(-90 * time.Minute)
+	svc, _, _, _ := newTestService(t, &fakeAPI{info: StreamInfo{Live: true, StartedAt: started}})
+	fake := &fakeIRC{}
+
+	svc.HandleCommand(fake, msg("!uptime", PermEveryone))
+	if len(fake.sent) != 1 || fake.sent[0] != "Live for 1h 30m." {
+		t.Fatalf("uptime sent %v, want [Live for 1h 30m.]", fake.sent)
+	}
+
+	// Offline path.
+	svcOff, _, _, _ := newTestService(t, &fakeAPI{info: StreamInfo{Live: false}})
+	off := &fakeIRC{}
+	svcOff.HandleCommand(off, msg("!uptime", PermEveryone))
+	if len(off.sent) != 1 || off.sent[0] != "chan is currently offline." {
+		t.Fatalf("offline uptime sent %v", off.sent)
 	}
 }

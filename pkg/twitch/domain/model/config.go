@@ -3,6 +3,7 @@ package model
 type Config struct {
 	Twitch TwitchConfig `json:"twitch"`
 	Server ServerConfig `json:"server"`
+	Timers TimerConfig  `json:"timers"`
 }
 
 type TwitchConfig struct {
@@ -18,4 +19,13 @@ type TwitchConfig struct {
 type ServerConfig struct {
 	// Port the overlay server listens on (127.0.0.1). Defaults to 8080.
 	Port int `json:"port"`
+}
+
+// TimerConfig configures rotating timed chat messages.
+type TimerConfig struct {
+	// IntervalSeconds between messages. Defaults to 600 (10 minutes).
+	IntervalSeconds int `json:"intervalSeconds"`
+	// Messages are posted round-robin, one per interval. If empty, a default
+	// welcome message is used.
+	Messages []string `json:"messages"`
 }

@@ -5,5 +5,15 @@
         "clientSecret": "...",
         "authorizationCode": "...",
         "channel": "..."
+    },
+    "server": {
+        "port": 8080
+    },
+    "timers": {
+        "intervalSeconds": 600,
+        "messages": [
+            "Don't forget to follow if you're enjoying the stream!",
+            "Type !commands to see what I can do."
+        ]
     }
 }

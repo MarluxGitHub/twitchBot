@@ -16,8 +16,12 @@ import (
 	"marluxGitHub/twitchbot/pkg/twitch/infrastructure/web"
 )
 
-// counterStorePath is where counters (death counter, …) are persisted.
-var counterStorePath = filepath.Join("data", "counters.json")
+// Persisted state lives under data/ (gitignored).
+var (
+	counterStorePath = filepath.Join("data", "counters.json")
+	commandStorePath = filepath.Join("data", "commands.json")
+	quoteStorePath   = filepath.Join("data", "quotes.json")
+)
 
 type ChatBot interface {
 	Start() error
@@ -96,13 +100,22 @@ func NewChatBot() (ChatBot, error) {
 	if err != nil {
 		return nil, err
 	}
+	customCommands, err := store.NewJSONCommandStore(commandStorePath)
+	if err != nil {
+		return nil, err
+	}
+	quotes, err := store.NewJSONQuoteStore(quoteStorePath)
+	if err != nil {
+		return nil, err
+	}
 
-	commandService := service.NewCommandService(config, bus, counters)
+	apiService := service.NewAPIService(config)
+	commandService := service.NewCommandService(config, bus, counters, customCommands, quotes, apiService)
 
 	return &ChatBotImpl{
 		config:       config,
 		ircService:   service.NewIRCService(config, commandService),
-		apiService:   service.NewAPIService(config),
+		apiService:   apiService,
 		oauthService: service.NewOAuth2Service(config, configService),
 		webServer:    web.NewServer(config, bus, counters),
 	}, nil

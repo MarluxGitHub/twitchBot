@@ -13,7 +13,10 @@ import (
 	"github.com/adeithe/go-twitch/irc"
 )
 
-const welcomeInterval = 10 * time.Minute
+const (
+	defaultTimerInterval = 10 * time.Minute
+	defaultTimerMessage  = "Welcome to the channel! I'm ModMilli on duty. If you like what you see, feel free to follow! DinoDance"
+)
 
 type IRCService interface {
 	// Connect opens the chat connections and blocks until ctx is cancelled.
@@ -63,11 +66,11 @@ func (t *IRCServiceImpl) Connect(ctx context.Context, token string) error {
 	reader.OnShardMessage(t.onShardMessage)
 	fmt.Println("Connected to IRC!")
 
-	welcomeDone := make(chan struct{})
-	go t.runWelcome(ctx, welcomeDone)
+	timersDone := make(chan struct{})
+	go t.runTimers(ctx, timersDone)
 
 	<-ctx.Done()
-	<-welcomeDone
+	<-timersDone
 	fmt.Println("Stopping IRC…")
 	reader.Close()
 	writer.Close()
@@ -84,28 +87,32 @@ func (t *IRCServiceImpl) onShardMessage(shard int, message irc.ChatMessage) {
 	}
 }
 
-// runWelcome posts the welcome message immediately and then every
-// welcomeInterval until ctx is cancelled, closing done on exit.
-func (t *IRCServiceImpl) runWelcome(ctx context.Context, done chan<- struct{}) {
+// runTimers posts the configured messages round-robin, one per interval, until
+// ctx is cancelled, closing done on exit. With no configured messages it falls
+// back to a single default welcome message.
+func (t *IRCServiceImpl) runTimers(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
 
-	ticker := time.NewTicker(welcomeInterval)
+	messages := t.config.Timers.Messages
+	if len(messages) == 0 {
+		messages = []string{defaultTimerMessage}
+	}
+	interval := time.Duration(t.config.Timers.IntervalSeconds) * time.Second
+	if interval <= 0 {
+		interval = defaultTimerInterval
+	}
+
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	t.sayWelcome()
-	for {
+	for i := 0; ; i++ {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			t.sayWelcome()
+			t.SendMessage(t.config.Twitch.Channel, messages[i%len(messages)])
 		}
 	}
-}
-
-func (t *IRCServiceImpl) sayWelcome() {
-	t.SendMessage(t.config.Twitch.Channel,
-		"Welcome to the channel! I'm ModMilli on duty. If you like what you see, feel free to follow! DinoDance")
 }
 
 func (t *IRCServiceImpl) SendMessage(channel, message string) {
