@@ -215,6 +215,13 @@ func NewChatBot() (ChatBot, error) {
 		apiService:       apiService,
 		oauthService:     service.NewOAuth2Service(config, configService),
 		statsService:     statsService,
-		webServer:        web.NewServer(config, bus, counters, extraState),
+		webServer: web.NewServer(web.Deps{
+			Config:     config,
+			Bus:        bus,
+			Counters:   counters,
+			Commands:   customCommands,
+			IsBuiltin:  commandService.IsBuiltin,
+			ExtraState: extraState,
+		}),
 	}, nil
 }

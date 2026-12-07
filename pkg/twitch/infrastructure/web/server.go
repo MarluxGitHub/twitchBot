@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
@@ -26,25 +25,46 @@ type Server interface {
 	Run(ctx context.Context) error
 }
 
+// Deps bündelt, was der Server von der Anwendung braucht.
+type Deps struct {
+	Config   *model.Config
+	Bus      events.Bus
+	Counters store.CounterStore
+	Commands store.CommandStore
+	// IsBuiltin meldet, ob name ein eingebauter Befehl ist (darf nicht überschrieben
+	// werden). Darf nil sein.
+	IsBuiltin func(name string) bool
+	// ExtraState liefert zusätzliche Felder für /api/state (Stream-Stats, Follower,
+	// letzte Alerts). Darf nil sein.
+	ExtraState func() map[string]any
+}
+
 type server struct {
 	addr     string
+	channel  string
 	bus      events.Bus
 	counters store.CounterStore
+	commands store.CommandStore
+	// isBuiltin schützt eingebaute Befehle vor dem Überschreiben (kann nil sein).
+	isBuiltin func(name string) bool
 	// extraState contributes additional fields to /api/state (e.g. stream stats
 	// and the latest follower). May be nil.
 	extraState func() map[string]any
 }
 
-func NewServer(config *model.Config, bus events.Bus, counters store.CounterStore, extraState func() map[string]any) Server {
-	port := config.Server.Port
+func NewServer(d Deps) Server {
+	port := d.Config.Server.Port
 	if port == 0 {
 		port = defaultPort
 	}
 	return &server{
 		addr:       fmt.Sprintf("127.0.0.1:%d", port),
-		bus:        bus,
-		counters:   counters,
-		extraState: extraState,
+		channel:    d.Config.Twitch.Channel,
+		bus:        d.Bus,
+		counters:   d.Counters,
+		commands:   d.Commands,
+		isBuiltin:  d.IsBuiltin,
+		extraState: d.ExtraState,
 	}
 }
 
@@ -77,7 +97,7 @@ func (s *server) handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", hub.handleWS)
 	mux.HandleFunc("GET /api/state", s.handleState)
-	mux.HandleFunc("POST /api/test-alert", s.handleTestAlert)
+	s.registerAPI(mux)
 	registerStatic(mux) // build-tag specific: dev placeholder vs embedded SPA
 	return mux
 }
@@ -94,31 +114,4 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(state)
-}
-
-// handleTestAlert löst einen künstlichen Alert aus, um Overlays ohne echtes
-// Ereignis zu testen. Der Content-Type-Zwang (application/json) verhindert, dass
-// beliebige Webseiten im Browser per einfachem Formular-POST Alerts auslösen
-// können: Cross-Origin-JSON-Requests brauchen einen Preflight, den wir nicht
-// freigeben.
-func (s *server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		http.Error(w, "Content-Type muss application/json sein", http.StatusUnsupportedMediaType)
-		return
-	}
-	var a events.Alert
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&a); err != nil {
-		http.Error(w, "ungültiges JSON", http.StatusBadRequest)
-		return
-	}
-	if !events.ValidAlertType(a.Type) {
-		http.Error(w, "unbekannter Alert-Typ", http.StatusBadRequest)
-		return
-	}
-	if strings.TrimSpace(a.User) == "" {
-		a.User = "TestUser"
-	}
-	a.Test = true
-	s.bus.Publish(events.NewAlert(a))
-	w.WriteHeader(http.StatusNoContent)
 }

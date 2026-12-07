@@ -10,10 +10,14 @@ export function AnimatedNumber({ value }: { value: number }) {
   const n = Math.trunc(value)
   const digits = String(Math.abs(n)).split('')
   return (
-    <span className="odo" role="text" aria-label={String(n)}>
-      {n < 0 && <span className="odo__sign">−</span>}
+    <span className="odo" role="img" aria-label={String(n)}>
+      {n < 0 && (
+        <span className="odo__sign" aria-hidden>
+          −
+        </span>
+      )}
       {digits.map((d, i) => (
-        <span key={digits.length - i} className="odo__col">
+        <span key={digits.length - i} className="odo__col" aria-hidden>
           <span className="odo__strip" style={{ transform: `translateY(${-Number(d)}em)` }}>
             {DIGITS.map((x) => (
               <span key={x}>{x}</span>

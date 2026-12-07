@@ -78,6 +78,12 @@ func NewCommandService(
 	return s
 }
 
+// IsBuiltin meldet, ob name (oder ein Alias) ein eingebauter Befehl ist.
+func (t *CommandServiceImpl) IsBuiltin(name string) bool {
+	_, ok := t.commands[strings.ToLower(name)]
+	return ok
+}
+
 // SetPermitter verbindet !permit mit der Moderation.
 func (t *CommandServiceImpl) SetPermitter(p Permitter) { t.permitter = p }
 

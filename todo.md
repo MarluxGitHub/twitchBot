@@ -1,7 +1,7 @@
-# Todo
+# Ideen für später
 
-* [] Oauth2 Service um den Token erzeugen 
-* [] Erstelle für den Bot einen eigenen Twitch Account
-* [] Funktionalität was die Chatbefehle verarbeitet
-  * Chatbefehle
-    * [] ...
+* [ ] Overlay-Einstellungen im Dashboard speichern (Presets pro Szene)
+* [ ] Eigene Alert-Designs/Sounds pro Alert-Typ (Dateien aus `data/`)
+* [ ] Abstimmungen/Umfragen im Chat (`!poll`)
+* [ ] Hype-Train- und Prediction-Events über EventSub
+* [ ] Timer und Moderationsregeln im Dashboard bearbeiten (statt in `config.json`)
