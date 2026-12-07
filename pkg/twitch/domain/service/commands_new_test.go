@@ -312,3 +312,54 @@ func TestFormatSince(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayCommand(t *testing.T) {
+	svc, _, _, bus := newTestService(t, &fakeAPI{})
+	ch, unsub := bus.Subscribe()
+	defer unsub()
+
+	if got := run(t, svc, "!overlay tode aus", PermEveryone); len(got) != 0 {
+		t.Fatalf("Viewer durfte schalten: %v", got)
+	}
+	if got := one(t, run(t, svc, "!overlay tode aus", PermModerator)); got != "Overlay Tode ist jetzt aus." {
+		t.Errorf("ausschalten: %q", got)
+	}
+	select {
+	case ev := <-ch:
+		p, ok := ev.Payload.(events.OverlayVisibility)
+		if ev.Kind != events.KindOverlayVisibility || !ok || p.Name != "deaths" || p.Visible {
+			t.Fatalf("Event = %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("kein Event")
+	}
+	if svc.overlays.Visible("deaths") {
+		t.Fatal("Zustand nicht gespeichert")
+	}
+
+	// Ohne Angabe wird umgeschaltet; Aliase (deutsch/englisch) funktionieren.
+	if got := one(t, run(t, svc, "!overlay deaths", PermModerator)); got != "Overlay Tode ist jetzt an." {
+		t.Errorf("umschalten: %q", got)
+	}
+	if got := one(t, run(t, svc, "!overlay katzen off", PermModerator)); got != "Overlay Katzen ist jetzt aus." {
+		t.Errorf("Alias: %q", got)
+	}
+
+	list := one(t, run(t, svc, "!overlay", PermModerator))
+	if !strings.Contains(list, "Katzen ✗") || !strings.Contains(list, "Tode ✓") {
+		t.Errorf("Liste: %q", list)
+	}
+
+	if got := one(t, run(t, svc, "!overlay alle aus", PermModerator)); got != "Alle Overlays sind jetzt aus." {
+		t.Errorf("alle aus: %q", got)
+	}
+	if len(svc.overlays.Hidden()) != 8 {
+		t.Errorf("Hidden = %v", svc.overlays.Hidden())
+	}
+	if got := one(t, run(t, svc, "!overlay unsinn", PermModerator)); !strings.Contains(got, "kenne ich nicht") {
+		t.Errorf("unbekannt: %q", got)
+	}
+	if got := one(t, run(t, svc, "!overlay chat vielleicht", PermModerator)); !strings.Contains(got, "Nutzung") {
+		t.Errorf("ungültiger Zustand: %q", got)
+	}
+}

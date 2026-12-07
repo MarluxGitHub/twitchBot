@@ -9,6 +9,7 @@ import { AlertWidget } from './widgets/AlertWidget'
 import { EventsWidget } from './widgets/EventsWidget'
 import { CritterWorld } from './widgets/CritterWorld'
 import { Dashboard } from './dashboard/Dashboard'
+import { OverlayGate } from './visibility'
 import { OVERLAYS } from './overlayMeta'
 import { applyTheme, isDemo } from './config'
 import './styles.css'
@@ -35,7 +36,7 @@ const ELEMENTS: Record<string, JSX.Element> = {
 function Overlay() {
   const path = window.location.pathname.replace(/\/+$/, '')
   if (path === '/dashboard') return <Dashboard />
-  if (ELEMENTS[path]) return ELEMENTS[path]
+  if (ELEMENTS[path]) return <OverlayGate name={path.replace('/overlay/', '')}>{ELEMENTS[path]}</OverlayGate>
 
   return (
     <div className="overlay-index">

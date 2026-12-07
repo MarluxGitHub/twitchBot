@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type CommandDTO } from './api'
 import { OVERLAYS } from '../overlayMeta'
 import { useOverlayState } from '../useOverlayState'
+import { useHiddenOverlays } from '../visibility'
 import './dashboard.css'
 
 const ALERT_BUTTONS: { type: string; label: string; extra?: Record<string, unknown> }[] = [
@@ -96,6 +97,7 @@ export function Dashboard() {
         </section>
       </div>
 
+      <OverlaySwitches run={run} />
       <CommandsPanel run={run} />
       <UrlBuilder />
 
@@ -114,6 +116,32 @@ function Stat({ label, value, tone = '' }: { label: string; value: string; tone?
 }
 
 type Run = (label: string, fn: () => Promise<unknown>) => Promise<void>
+
+/** Schalter, mit denen jedes Overlay ein- oder ausgeblendet wird (wirkt sofort in OBS). */
+function OverlaySwitches({ run }: { run: Run }) {
+  const { hidden } = useHiddenOverlays()
+  return (
+    <section className="panel">
+      <h2>Overlays ein/aus</h2>
+      <p className="muted">
+        Blendet das Overlay in OBS weich aus bzw. ein – die Quelle bleibt bestehen. Gleiches geht im Chat mit <code>!overlay tode aus</code>.
+      </p>
+      <div className="switches">
+        {OVERLAYS.map((o) => {
+          const name = o.path.replace('/overlay/', '')
+          const on = !hidden.has(name)
+          return (
+            <label key={name} className={`switch${on ? ' is-on' : ''}`}>
+              <input type="checkbox" checked={on} onChange={() => run(`${o.title} ${on ? 'ausgeblendet' : 'eingeblendet'}`, () => api.setOverlay(name, !on))} />
+              <span className="switch__track" aria-hidden />
+              <span>{o.title}</span>
+            </label>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
 
 function CommandsPanel({ run }: { run: Run }) {
   const [commands, setCommands] = useState<CommandDTO[]>([])

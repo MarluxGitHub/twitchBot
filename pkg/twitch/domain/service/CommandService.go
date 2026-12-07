@@ -47,6 +47,7 @@ type CommandServiceImpl struct {
 	counters       store.CounterStore
 	customCommands store.CommandStore
 	quotes         store.QuoteStore
+	overlays       store.OverlayStore
 	api            APIService
 	permitter      Permitter
 
@@ -62,6 +63,7 @@ func NewCommandService(
 	counters store.CounterStore,
 	customCommands store.CommandStore,
 	quotes store.QuoteStore,
+	overlays store.OverlayStore,
 	api APIService,
 ) *CommandServiceImpl {
 	s := &CommandServiceImpl{
@@ -70,6 +72,7 @@ func NewCommandService(
 		counters:       counters,
 		customCommands: customCommands,
 		quotes:         quotes,
+		overlays:       overlays,
 		api:            api,
 		commands:       map[string]*Command{},
 		lastRun:        map[string]time.Time{},
@@ -186,6 +189,7 @@ func (t *CommandServiceImpl) builtins() []*Command {
 		{Name: "editcom", MinPermission: PermModerator, Handler: t.handleEditCom},
 		{Name: "delcom", MinPermission: PermModerator, Handler: t.handleDelCom},
 		{Name: "permit", MinPermission: PermModerator, Handler: t.handlePermit},
+		{Name: "overlay", MinPermission: PermModerator, Handler: t.handleOverlay},
 		{Name: "testalert", MinPermission: PermModerator, Handler: t.handleTestAlert},
 	}
 }
@@ -568,6 +572,112 @@ func (t *CommandServiceImpl) handleTestAlert(c CommandContext) {
 		a.Reward = "Test-Belohnung"
 	}
 	t.bus.Publish(events.NewAlert(a))
+}
+
+// overlayLabels sind die Anzeigenamen der schaltbaren Overlays (Reihenfolge = Listenreihenfolge).
+var overlayLabels = []struct{ key, label string }{
+	{"deaths", "Tode"}, {"stats", "Stats"}, {"follower", "Follower"}, {"goal", "Ziel"},
+	{"alerts", "Alerts"}, {"events", "Ticker"}, {"chat", "Chat"}, {"critters", "Katzen"},
+}
+
+// overlayAliases ordnen Eingaben (deutsch wie englisch) dem Overlay-Namen zu.
+var overlayAliases = map[string]string{
+	"tode": "deaths", "deaths": "deaths", "death": "deaths",
+	"stats": "stats", "status": "stats", "live": "stats",
+	"follower": "follower",
+	"ziel":     "goal", "goal": "goal", "followerziel": "goal",
+	"alerts": "alerts", "alert": "alerts",
+	"ticker": "events", "events": "events", "ereignisse": "events",
+	"chat":   "chat",
+	"katzen": "critters", "critters": "critters", "cats": "critters",
+}
+
+// parseOnOff liest "an"/"aus" & Co. ok=false bei anderen Eingaben.
+func parseOnOff(s string) (on, ok bool) {
+	switch strings.ToLower(s) {
+	case "an", "ein", "on", "1", "true", "show", "zeigen":
+		return true, true
+	case "aus", "off", "0", "false", "hide", "verstecken":
+		return false, true
+	}
+	return false, false
+}
+
+// handleOverlay blendet Overlays ein oder aus: "!overlay" listet den Zustand,
+// "!overlay tode aus" schaltet, "!overlay tode" wechselt, "!overlay alle aus" betrifft alle.
+func (t *CommandServiceImpl) handleOverlay(c CommandContext) {
+	if t.overlays == nil {
+		return
+	}
+	if len(c.Args) == 0 {
+		parts := make([]string, 0, len(overlayLabels))
+		for _, o := range overlayLabels {
+			mark := "✓"
+			if !t.overlays.Visible(o.key) {
+				mark = "✗"
+			}
+			parts = append(parts, o.label+" "+mark)
+		}
+		c.Reply("Overlays: " + strings.Join(parts, " · ") + " – ändern mit !overlay <name> an|aus")
+		return
+	}
+
+	name := strings.ToLower(c.Args[0])
+	var targets []string
+	if name == "alle" || name == "all" {
+		for _, o := range overlayLabels {
+			targets = append(targets, o.key)
+		}
+	} else if key, ok := overlayAliases[name]; ok {
+		targets = []string{key}
+	} else {
+		c.Reply("Das Overlay „" + c.Args[0] + "“ kenne ich nicht. Möglich: tode, stats, follower, ziel, alerts, ticker, chat, katzen, alle.")
+		return
+	}
+
+	var want *bool
+	if len(c.Args) > 1 {
+		on, ok := parseOnOff(c.Args[1])
+		if !ok {
+			c.Reply("Nutzung: !overlay <name> [an|aus]")
+			return
+		}
+		want = &on
+	}
+
+	for _, key := range targets {
+		visible := !t.overlays.Visible(key) // ohne Angabe: umschalten
+		if want != nil {
+			visible = *want
+		}
+		if err := t.overlays.SetVisible(key, visible); err != nil {
+			c.Reply("Der Zustand konnte nicht gespeichert werden.")
+			return
+		}
+		t.bus.Publish(events.NewOverlayVisibility(key, visible))
+	}
+
+	label := func(key string) string {
+		for _, o := range overlayLabels {
+			if o.key == key {
+				return o.label
+			}
+		}
+		return key
+	}
+	if len(targets) > 1 {
+		state := "aus"
+		if want != nil && *want {
+			state = "an"
+		}
+		c.Reply("Alle Overlays sind jetzt " + state + ".")
+		return
+	}
+	state := "aus"
+	if t.overlays.Visible(targets[0]) {
+		state = "an"
+	}
+	c.Reply(fmt.Sprintf("Overlay %s ist jetzt %s.", label(targets[0]), state))
 }
 
 // customOptions sind die per Flag setzbaren Optionen von !addcom/!editcom.

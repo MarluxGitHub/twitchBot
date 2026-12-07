@@ -115,3 +115,44 @@ func TestCommandStoreMigratesLegacyFormat(t *testing.T) {
 		t.Fatalf("nach Reload = %+v", c)
 	}
 }
+
+func TestOverlayStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overlays.json")
+	s, err := NewJSONOverlayStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Visible("deaths") || len(s.Hidden()) != 0 {
+		t.Fatal("Standard muss sichtbar sein")
+	}
+	if err := s.SetVisible("deaths", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVisible("chat", false); err != nil {
+		t.Fatal(err)
+	}
+	if s.Visible("deaths") || s.Visible("chat") || !s.Visible("stats") {
+		t.Fatal("Sichtbarkeit falsch")
+	}
+
+	// Übersteht einen Neustart.
+	s2, err := NewJSONOverlayStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s2.Hidden(); len(got) != 2 || got[0] != "chat" || got[1] != "deaths" {
+		t.Fatalf("Hidden nach Reload = %v", got)
+	}
+	if err := s2.SetVisible("deaths", true); err != nil {
+		t.Fatal(err)
+	}
+	if !s2.Visible("deaths") || len(s2.Hidden()) != 1 {
+		t.Fatalf("Wieder einblenden: %v", s2.Hidden())
+	}
+}
+
+func TestIsKnownOverlay(t *testing.T) {
+	if !IsKnownOverlay("critters") || IsKnownOverlay("nope") {
+		t.Fatal("IsKnownOverlay falsch")
+	}
+}

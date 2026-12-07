@@ -62,6 +62,9 @@ func (s *server) registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/test-alert", guard(s.handleTestAlert))
 	mux.HandleFunc("POST /api/hype", guard(s.handleHype))
 	mux.HandleFunc("POST /api/counters/{name}", guard(s.handleCounter))
+	if s.overlays != nil {
+		mux.HandleFunc("POST /api/overlays/{name}", guard(s.handleOverlayVisibility))
+	}
 	if s.commands != nil {
 		mux.HandleFunc("GET /api/commands", s.handleListCommands)
 		mux.HandleFunc("PUT /api/commands/{name}", guard(s.handlePutCommand))
@@ -207,5 +210,30 @@ func (s *server) handleDeleteCommand(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleOverlayVisibility blendet ein Overlay ein oder aus: {"visible": true|false}.
+func (s *server) handleOverlayVisibility(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !store.IsKnownOverlay(name) {
+		http.Error(w, "unbekanntes Overlay", http.StatusNotFound)
+		return
+	}
+	var body struct {
+		Visible *bool `json:"visible"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Visible == nil {
+		http.Error(w, "visible fehlt", http.StatusBadRequest)
+		return
+	}
+	if err := s.overlays.SetVisible(name, *body.Visible); err != nil {
+		http.Error(w, "Speichern fehlgeschlagen", http.StatusInternalServerError)
+		return
+	}
+	s.bus.Publish(events.NewOverlayVisibility(name, *body.Visible))
 	w.WriteHeader(http.StatusNoContent)
 }

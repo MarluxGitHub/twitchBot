@@ -23,6 +23,7 @@ var (
 	counterStorePath = filepath.Join("data", "counters.json")
 	commandStorePath = filepath.Join("data", "commands.json")
 	quoteStorePath   = filepath.Join("data", "quotes.json")
+	overlayStorePath = filepath.Join("data", "overlays.json")
 )
 
 type ChatBot interface {
@@ -181,8 +182,13 @@ func NewChatBot() (ChatBot, error) {
 		return nil, err
 	}
 
+	overlays, err := store.NewJSONOverlayStore(overlayStorePath)
+	if err != nil {
+		return nil, err
+	}
+
 	apiService := service.NewAPIService(config)
-	commandService := service.NewCommandService(config, bus, counters, customCommands, quotes, apiService)
+	commandService := service.NewCommandService(config, bus, counters, customCommands, quotes, overlays, apiService)
 	statsService := service.NewStatsService(config, bus, apiService)
 
 	recentAlerts := events.NewRecentAlerts(bus, 20)
@@ -220,6 +226,7 @@ func NewChatBot() (ChatBot, error) {
 			Bus:        bus,
 			Counters:   counters,
 			Commands:   customCommands,
+			Overlays:   overlays,
 			IsBuiltin:  commandService.IsBuiltin,
 			ExtraState: extraState,
 		}),

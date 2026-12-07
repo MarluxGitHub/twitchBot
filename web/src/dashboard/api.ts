@@ -24,6 +24,7 @@ export const api = {
   deleteCommand: (name: string) => call<void>('DELETE', `/api/commands/${encodeURIComponent(name)}`),
   counter: (name: string, action: 'add' | 'set' | 'reset', value = 0) =>
     call<Record<string, number>>('POST', `/api/counters/${encodeURIComponent(name)}`, { action, value }),
+  setOverlay: (name: string, visible: boolean) => call<void>('POST', `/api/overlays/${encodeURIComponent(name)}`, { visible }),
   hype: () => call<void>('POST', '/api/hype'),
   testAlert: (type: string, extra: Record<string, unknown> = {}) => call<void>('POST', '/api/test-alert', { type, ...extra }),
 }

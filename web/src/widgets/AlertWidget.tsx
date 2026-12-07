@@ -3,6 +3,7 @@ import { useEventStream } from '../useEventStream'
 import { numParam, param } from '../config'
 import { alertInfo, ALERT_TYPES } from '../alertInfo'
 import { playAlertSound } from '../sound'
+import { useVisibleRef } from '../visibility'
 import type { Alert } from '../types'
 
 /**
@@ -21,9 +22,12 @@ export function AlertWidget() {
   const [leaving, setLeaving] = useState(false)
   const [version, setVersion] = useState(0) // weckt den Dequeue-Effekt bei neuen Alerts
   const queue = useRef<Alert[]>([])
+  const visibleRef = useVisibleRef()
 
   useEventStream((ev) => {
     if (ev.kind !== 'alert') return
+    // Ausgeblendet: Alerts verwerfen, statt sie später gesammelt abzuspielen.
+    if (!visibleRef.current) return
     const a = ev.payload as Alert
     if (!allowed.has(a.type)) return
     if (a.type === 'cheer' && (a.amount ?? 0) < minBits) return

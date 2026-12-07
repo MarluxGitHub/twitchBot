@@ -172,3 +172,18 @@ type Alert struct {
 func NewAlert(a Alert) Event {
 	return Event{Kind: KindAlert, Payload: a, Time: time.Now()}
 }
+
+// KindOverlayVisibility wird veröffentlicht, wenn ein Overlay ein- oder
+// ausgeblendet wird (Befehl !overlay oder Dashboard).
+const KindOverlayVisibility Kind = "overlay.visibility"
+
+// OverlayVisibility ist die Payload für KindOverlayVisibility.
+type OverlayVisibility struct {
+	Name    string `json:"name"`
+	Visible bool   `json:"visible"`
+}
+
+// NewOverlayVisibility baut ein KindOverlayVisibility-Event.
+func NewOverlayVisibility(name string, visible bool) Event {
+	return Event{Kind: KindOverlayVisibility, Payload: OverlayVisibility{Name: name, Visible: visible}, Time: time.Now()}
+}

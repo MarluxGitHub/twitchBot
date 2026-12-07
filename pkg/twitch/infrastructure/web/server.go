@@ -31,6 +31,7 @@ type Deps struct {
 	Bus      events.Bus
 	Counters store.CounterStore
 	Commands store.CommandStore
+	Overlays store.OverlayStore
 	// IsBuiltin meldet, ob name ein eingebauter Befehl ist (darf nicht überschrieben
 	// werden). Darf nil sein.
 	IsBuiltin func(name string) bool
@@ -45,6 +46,7 @@ type server struct {
 	bus      events.Bus
 	counters store.CounterStore
 	commands store.CommandStore
+	overlays store.OverlayStore
 	// isBuiltin schützt eingebaute Befehle vor dem Überschreiben (kann nil sein).
 	isBuiltin func(name string) bool
 	// extraState contributes additional fields to /api/state (e.g. stream stats
@@ -63,6 +65,7 @@ func NewServer(d Deps) Server {
 		bus:        d.Bus,
 		counters:   d.Counters,
 		commands:   d.Commands,
+		overlays:   d.Overlays,
 		isBuiltin:  d.IsBuiltin,
 		extraState: d.ExtraState,
 	}
@@ -105,7 +108,10 @@ func (s *server) handler(ctx context.Context) http.Handler {
 // handleState returns the authoritative current state so a freshly opened (or
 // reconnecting) overlay can render before any bus deltas arrive.
 func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
-	state := map[string]any{"counters": s.counters.Snapshot()}
+	state := map[string]any{"counters": s.counters.Snapshot(), "hiddenOverlays": []string{}}
+	if s.overlays != nil {
+		state["hiddenOverlays"] = s.overlays.Hidden()
+	}
 	if s.extraState != nil {
 		for k, v := range s.extraState() {
 			state[k] = v

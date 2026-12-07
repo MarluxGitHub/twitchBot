@@ -42,10 +42,14 @@ func newTestService(t *testing.T, api APIService) (*CommandServiceImpl, store.Co
 	if err != nil {
 		t.Fatal(err)
 	}
+	overlays, err := store.NewJSONOverlayStore(filepath.Join(dir, "overlays.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := &model.Config{}
 	cfg.Twitch.Channel = "chan"
 	bus := events.NewBus()
-	svc := NewCommandService(cfg, bus, counters, cmds, quotes, api)
+	svc := NewCommandService(cfg, bus, counters, cmds, quotes, overlays, api)
 	return svc, counters, cmds, bus
 }
 

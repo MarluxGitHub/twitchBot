@@ -20,6 +20,7 @@ type apiEnv struct {
 	bus      events.Bus
 	counters store.CounterStore
 	commands store.CommandStore
+	overlays store.OverlayStore
 }
 
 func newAPIEnv(t *testing.T) *apiEnv {
@@ -33,10 +34,15 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	overlays, err := store.NewJSONOverlayStore(filepath.Join(dir, "overlays.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	bus := events.NewBus()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	srv := &server{
+		overlays:  overlays,
 		channel:   "chan",
 		bus:       bus,
 		counters:  counters,
@@ -45,7 +51,7 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	}
 	ts := httptest.NewServer(srv.handler(ctx))
 	t.Cleanup(ts.Close)
-	return &apiEnv{ts: ts, bus: bus, counters: counters, commands: commands}
+	return &apiEnv{ts: ts, bus: bus, counters: counters, commands: commands, overlays: overlays}
 }
 
 func (e *apiEnv) do(t *testing.T, method, path, contentType, body string, mut func(*http.Request)) (int, string) {
@@ -212,5 +218,46 @@ func TestIsLocalHost(t *testing.T) {
 		if got := isLocalHost(h); got != want {
 			t.Errorf("isLocalHost(%q) = %v, want %v", h, got, want)
 		}
+	}
+}
+
+func TestOverlayVisibilityEndpoint(t *testing.T) {
+	e := newAPIEnv(t)
+	ch, unsub := e.bus.Subscribe()
+	defer unsub()
+
+	if code, _ := e.json(t, http.MethodPost, "/api/overlays/deaths", `{"visible":false}`); code != http.StatusNoContent {
+		t.Fatalf("ausblenden: %d", code)
+	}
+	select {
+	case ev := <-ch:
+		p, ok := ev.Payload.(events.OverlayVisibility)
+		if ev.Kind != events.KindOverlayVisibility || !ok || p.Name != "deaths" || p.Visible {
+			t.Fatalf("Event = %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("kein Event")
+	}
+	if e.overlays.Visible("deaths") {
+		t.Fatal("nicht gespeichert")
+	}
+
+	// /api/state nennt die ausgeblendeten Overlays für frisch geladene Quellen.
+	code, body := e.do(t, http.MethodGet, "/api/state", "", "", nil)
+	var state struct {
+		Hidden []string `json:"hiddenOverlays"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &state) != nil || len(state.Hidden) != 1 || state.Hidden[0] != "deaths" {
+		t.Fatalf("/api/state: %d %s", code, body)
+	}
+
+	if code, _ := e.json(t, http.MethodPost, "/api/overlays/unsinn", `{"visible":true}`); code != http.StatusNotFound {
+		t.Errorf("unbekanntes Overlay: %d", code)
+	}
+	if code, _ := e.json(t, http.MethodPost, "/api/overlays/deaths", `{}`); code != http.StatusBadRequest {
+		t.Errorf("fehlendes visible: %d", code)
+	}
+	if code, _ := e.json(t, http.MethodPost, "/api/overlays/deaths", `{"visible":true}`); code != http.StatusNoContent || !e.overlays.Visible("deaths") {
+		t.Errorf("wieder einblenden: %d", code)
 	}
 }
