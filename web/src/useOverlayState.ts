@@ -1,23 +1,10 @@
 import { useEffect, useState } from 'react'
+import { openStream } from './stream'
+import { isDemo } from './config'
+import { demoCounters, demoFollower, demoStream } from './demo'
+import type { BusEvent, LatestFollower, StreamStats } from './types'
 
-export interface BusEvent {
-  kind: string
-  payload: unknown
-  time: string
-}
-
-export interface StreamStats {
-  live: boolean
-  viewers: number
-  startedAt: string
-  title: string
-  game: string
-}
-
-export interface LatestFollower {
-  name: string
-  total: number
-}
+export type { BusEvent, LatestFollower, StreamStats }
 
 interface StateResponse {
   counters: Record<string, number>
@@ -39,24 +26,19 @@ export interface OverlayState {
 }
 
 /**
- * useOverlayState hydrates widget state from /api/state, then keeps it live over
- * the WebSocket. It reconnects with exponential backoff and re-hydrates on every
- * (re)connect, so overlays self-heal after OBS scene switches or bot restarts —
- * the bus delivers best-effort deltas that the snapshot reconciles.
+ * useOverlayState hydriert den Widget-Zustand aus /api/state und hält ihn danach
+ * per WebSocket aktuell. Bei jedem (Re-)Connect wird neu hydriert, sodass sich
+ * Overlays nach OBS-Szenenwechseln oder Bot-Neustarts selbst heilen.
  */
 export function useOverlayState(): OverlayState {
-  const [counters, setCounters] = useState<Record<string, number>>({})
-  const [stream, setStream] = useState<StreamStats | null>(null)
-  const [follower, setFollower] = useState<LatestFollower | null>(null)
-  const [connected, setConnected] = useState(false)
+  const [counters, setCounters] = useState<Record<string, number>>(isDemo ? demoCounters : {})
+  const [stream, setStream] = useState<StreamStats | null>(isDemo ? demoStream() : null)
+  const [follower, setFollower] = useState<LatestFollower | null>(isDemo ? demoFollower : null)
+  const [connected, setConnected] = useState(isDemo)
 
   useEffect(() => {
-    let closed = false
-    let ws: WebSocket | null = null
-    let retry = 0
-    let reconnectTimer: number | undefined
-
     async function hydrate() {
+      if (isDemo) return
       try {
         const res = await fetch('/api/state')
         if (!res.ok) return
@@ -65,7 +47,7 @@ export function useOverlayState(): OverlayState {
         if (data.stream) setStream(data.stream)
         if (data.latestFollower) setFollower(data.latestFollower)
       } catch {
-        // Ignore — the socket reconnect loop will hydrate again on success.
+        // Ignorieren – der nächste Reconnect hydriert erneut.
       }
     }
 
@@ -85,37 +67,14 @@ export function useOverlayState(): OverlayState {
       }
     }
 
-    function connect() {
-      void hydrate()
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-      ws = new WebSocket(`${proto}://${location.host}/ws`)
-      ws.onopen = () => {
-        retry = 0
+    return openStream(
+      apply,
+      () => {
         setConnected(true)
-      }
-      ws.onmessage = (e) => {
-        try {
-          apply(JSON.parse(e.data as string) as BusEvent)
-        } catch {
-          // Ignore malformed frames.
-        }
-      }
-      ws.onclose = () => {
-        setConnected(false)
-        if (closed) return
-        const delay = Math.min(1000 * 2 ** retry, 15000)
-        retry++
-        reconnectTimer = window.setTimeout(connect, delay)
-      }
-      ws.onerror = () => ws?.close()
-    }
-
-    connect()
-    return () => {
-      closed = true
-      window.clearTimeout(reconnectTimer)
-      ws?.close()
-    }
+        void hydrate()
+      },
+      () => setConnected(false),
+    )
   }, [])
 
   return { counters, stream, follower, connected }

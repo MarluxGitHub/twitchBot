@@ -1,228 +1,578 @@
+/* ───────────── Designsystem ─────────────
+   Alles läuft über CSS-Variablen; Themes (data-theme) und URL-Parameter
+   (accent, scale) überschreiben sie. Keine externen Fonts/Requests: OBS soll auch
+   offline sauber rendern. */
 :root {
+  --scale: 1;
+  --accent: #9146ff;
+  --accent-2: #c9a4ff;
+  --danger: #ff4d5e;
+  --ok: #3ddc97;
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.68);
+  --card-bg: linear-gradient(150deg, rgba(30, 27, 48, 0.86), rgba(15, 13, 26, 0.78));
+  --card-border: rgba(255, 255, 255, 0.13);
+  --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --radius: 1.1rem;
+  --font: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   color-scheme: dark;
+  font-size: calc(16px * var(--scale));
 }
 
-/* OBS browser sources render on a transparent canvas — keep the background
-   clear so only the widget shows. */
+[data-theme='light'] {
+  --text: #1b1830;
+  --muted: rgba(27, 24, 48, 0.62);
+  --card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.95), rgba(244, 241, 252, 0.9));
+  --card-border: rgba(27, 24, 48, 0.1);
+  --card-shadow: 0 8px 24px rgba(30, 20, 70, 0.22);
+  --text-shadow: none;
+  color-scheme: light;
+}
+
+[data-theme='neon'] {
+  --card-bg: rgba(8, 6, 20, 0.86);
+  --card-border: var(--accent);
+  --card-shadow: 0 0 1.1rem color-mix(in srgb, var(--accent) 55%, transparent),
+    inset 0 0 0.8rem color-mix(in srgb, var(--accent) 25%, transparent);
+  --text-shadow: 0 0 0.5rem color-mix(in srgb, var(--accent) 70%, transparent);
+  --radius: 0.7rem;
+}
+
+[data-theme='minimal'] {
+  --card-bg: transparent;
+  --card-border: transparent;
+  --card-shadow: none;
+  --text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+/* OBS-Browserquellen rendern auf transparentem Hintergrund. */
+#root {
+  box-sizing: border-box;
+  padding: 0.5rem; /* Platz für Schatten, sonst werden sie am Quellenrand abgeschnitten */
+}
+
 html,
 body,
 #root {
   margin: 0;
   height: 100%;
   background: transparent;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
 }
 
-.death-counter {
+/* Im Demo-Modus (?demo=1) schimmert ein dezentes Raster durch, damit man sieht,
+   wo das Overlay liegt – in OBS bleibt der Hintergrund trotzdem transparent. */
+[data-demo] body {
+  background: repeating-conic-gradient(#2a2838 0% 25%, #232131 0% 50%) 0 0 / 24px 24px;
+}
+
+/* ───────────── Grundbausteine ───────────── */
+.card {
   display: inline-flex;
   align-items: center;
-  gap: 0.35em;
-  padding: 0.4em 0.8em;
-  font-size: 48px;
-  font-weight: 800;
-  color: #fff;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 14px;
+  gap: 0.8rem;
+  padding: 0.7rem 1.1rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  text-shadow: var(--text-shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: card-in 0.5s cubic-bezier(0.2, 1, 0.3, 1);
 }
 
-.death-counter__label {
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem) scale(0.97);
+  }
+}
+
+.eyebrow {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  opacity: 0.85;
-  font-size: 0.55em;
+  color: var(--muted);
 }
 
-.death-counter__value {
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  display: inline-grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: none;
+  font-size: 1.4rem;
+  border-radius: 50%;
+  color: #fff;
+}
+.badge--danger {
+  background: linear-gradient(145deg, #ff6b78, #d7263d);
+  box-shadow: 0 0 0.9rem rgba(255, 77, 94, 0.55);
+}
+.badge--accent {
+  background: linear-gradient(145deg, var(--accent-2), var(--accent));
+  box-shadow: 0 0 0.9rem color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.dot {
   display: inline-block;
-  min-width: 1.5ch;
-  text-align: right;
-  color: #ff4d4d;
-  transition: color 0.2s ease;
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.dot--live {
+  background: var(--danger);
+  box-shadow: 0 0 0 0 rgba(255, 77, 94, 0.7);
+  animation: live-pulse 1.8s ease-out infinite;
+}
+@keyframes live-pulse {
+  70% {
+    box-shadow: 0 0 0 0.55rem rgba(255, 77, 94, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 77, 94, 0);
+  }
 }
 
-.death-counter__value.is-pulse {
-  animation: death-pop 0.35s ease;
+/* ───────────── Ziffernwalze ───────────── */
+.odo {
+  display: inline-flex;
+  line-height: 1;
+}
+.odo__sign {
+  line-height: 1;
+}
+.odo__col {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+}
+.odo__strip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.75s cubic-bezier(0.2, 0.9, 0.15, 1);
+}
+.odo__strip > span {
+  height: 1em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-@keyframes death-pop {
+/* ───────────── Todeszähler ───────────── */
+.death__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.death__value {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  min-width: 1.2ch;
+  transition: color 0.3s ease, text-shadow 0.3s ease;
+}
+.death.is-flash {
+  animation: death-flash 0.7s ease;
+}
+.death.is-flash .death__value {
+  color: var(--danger);
+  text-shadow: 0 0 1rem rgba(255, 77, 94, 0.8);
+}
+@keyframes death-flash {
   0% {
     transform: scale(1);
   }
-  40% {
-    transform: scale(1.4);
-    color: #fff;
+  25% {
+    transform: scale(1.06);
+    border-color: var(--danger);
+    box-shadow: 0 0 1.6rem rgba(255, 77, 94, 0.65);
   }
   100% {
     transform: scale(1);
   }
 }
 
-/* Stats widget */
+/* ───────────── Stats ───────────── */
 .stats {
+  gap: 1.1rem;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+.stats__live {
   display: inline-flex;
   align-items: center;
-  gap: 0.8em;
-  padding: 0.4em 0.9em;
-  font-size: 28px;
-  font-weight: 700;
-  color: #fff;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 12px;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--danger);
 }
-
 .stats__item {
   display: inline-flex;
   align-items: center;
-  gap: 0.25em;
+  gap: 0.4rem;
 }
-
-.stats__live {
-  color: #ff4d4d;
+.stats__item svg {
+  color: var(--accent-2);
+  font-size: 1.1em;
 }
-
-.stats__offline {
-  color: #9aa0a6;
-  font-size: 28px;
-  font-weight: 700;
-  padding: 0.4em 0.9em;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 12px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+.stats__game {
+  color: var(--muted);
+  font-weight: 600;
 }
-
-/* Latest follower widget */
-.follower {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  padding: 0.5em 0.9em;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 12px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+.stats--offline {
+  gap: 0.6rem;
+  color: var(--muted);
 }
-
-.follower__heart {
-  font-size: 36px;
-}
-
-.follower__text {
-  display: inline-flex;
-  flex-direction: column;
-  line-height: 1.1;
-}
-
-.follower__label {
-  font-size: 16px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  opacity: 0.8;
-}
-
-.follower__name {
-  font-size: 32px;
+.stats__label {
+  font-size: 0.95rem;
   font-weight: 800;
-  color: #c9a4ff;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
-/* Chat Critter World */
+/* ───────────── Follower ───────────── */
+.follower__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.follower__name {
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--accent-2);
+  animation: name-in 0.7s cubic-bezier(0.2, 1, 0.3, 1);
+}
+@keyframes name-in {
+  from {
+    opacity: 0;
+    transform: translateX(-0.8rem);
+    filter: blur(4px);
+  }
+}
+
+/* ───────────── Ziel-Balken ───────────── */
+.goal {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  min-width: 22rem;
+}
+.goal__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.goal__count {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.goal__sep {
+  color: var(--muted);
+  font-weight: 600;
+}
+.bar {
+  position: relative;
+  height: 1.3rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.25);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.bar__fill {
+  height: 100%;
+  border-radius: inherit;
+  min-width: 1.3rem;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 0.8rem color-mix(in srgb, var(--accent) 65%, transparent);
+  transition: width 1.2s cubic-bezier(0.2, 0.9, 0.2, 1);
+  position: relative;
+  overflow: hidden;
+}
+.bar__fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: shimmer 3.2s ease-in-out infinite;
+}
+@keyframes shimmer {
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+.bar__pct {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+/* ───────────── Chat ───────────── */
+.chat {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.6rem;
+  overflow: hidden;
+}
+.chat__msg {
+  display: block;
+  max-width: 100%;
+  padding: 0.45rem 0.8rem;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  border-radius: 0.8rem;
+  word-break: break-word;
+  animation: chat-in 0.35s cubic-bezier(0.2, 1, 0.3, 1);
+}
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+}
+.chat__name {
+  margin-right: 0.45rem;
+  font-weight: 800;
+}
+.chat__text {
+  font-weight: 500;
+}
+.chat__msg.is-action .chat__text {
+  font-style: italic;
+}
+.chat__msg--broadcaster {
+  border-left: 3px solid #ffca28;
+}
+.chat__msg--moderator {
+  border-left: 3px solid var(--ok);
+}
+.chat__msg--vip {
+  border-left: 3px solid #ff6fb5;
+}
+.chat__msg--subscriber {
+  border-left: 3px solid #b388ff;
+}
+.chat__emote {
+  height: 1.5em;
+  vertical-align: middle;
+  margin: -0.2em 0.05em 0;
+}
+
+/* ───────────── Critter-Welt ───────────── */
 .critter-world {
   position: fixed;
+  z-index: 0;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
-
 .critter {
   position: absolute;
   top: 0;
   left: 0;
   will-change: transform;
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
 }
-
-/* Entrance animation lives on an inner wrapper so it never fights the
-   per-frame translate applied to .critter by the animation loop. */
+/* Auftritt auf einem Innen-Wrapper, damit er nicht mit dem Transform der
+   Animationsschleife auf .critter kollidiert. */
 .critter__in {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   transform-origin: bottom center;
-  animation: critter-in 0.45s cubic-bezier(0.2, 1.4, 0.5, 1);
+  animation: critter-in 0.5s cubic-bezier(0.2, 1.4, 0.5, 1);
 }
-
 .critter__flip {
   transform: scaleX(var(--dir, 1));
 }
-
-.critter__body {
-  font-size: 42px;
-  line-height: 1;
+.critter__svg {
+  display: block;
+  overflow: visible;
+}
+/* Katzen-Animationen: Beine im Diagonalschritt, Schwanz wedelt, Kopf wippt leicht. */
+.leg {
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+}
+.leg--f1,
+.leg--b1 {
+  animation: leg-swing 0.5s ease-in-out infinite;
+}
+.leg--f2,
+.leg--b2 {
+  animation: leg-swing 0.5s ease-in-out infinite reverse;
+}
+@keyframes leg-swing {
+  0%,
+  100% {
+    transform: rotate(-22deg);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+.cat__tail {
+  transform-box: view-box;
+  transform-origin: 17px 40px;
+  animation: tail-sway 1.6s ease-in-out infinite;
+}
+@keyframes tail-sway {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+.cat__head {
+  transform-box: view-box;
+  transform-origin: 60px 36px;
+  animation: head-bob 0.5s ease-in-out infinite;
+}
+@keyframes head-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px) rotate(1.500deg);
+  }
+}
+/* Zwei Posen: Gehen (Seitenansicht) und Sitzen (frontal). */
+.critter--sitting .cat--walk,
+.critter:not(.critter--sitting) .cat--sit {
+  display: none;
+}
+.cat__tail--sit {
+  transform-origin: 66px 66px;
+  animation-duration: 2.4s;
+}
+.cat__head--sit {
+  transform-origin: 48px 40px;
+  animation: head-tilt 4s ease-in-out infinite;
+}
+@keyframes head-tilt {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-5deg);
+  }
+  70% {
+    transform: rotate(4deg);
+  }
+}
+.critter__eyes,
+.cat__eyes {
+  animation: blink 5s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
 }
 
 .critter__name {
-  margin-top: 2px;
-  font: 700 14px/1 'Segoe UI', system-ui, sans-serif;
+  margin-top: -2px;
+  padding: 2px 8px;
+  font: 700 13px/1.1 var(--font);
   color: #fff;
-  padding: 2px 7px;
-  border-radius: 9px;
   white-space: nowrap;
-  background: hsla(var(--hue, 210), 70%, 45%, 0.6);
+  border-radius: 9px;
+  background: hsla(var(--hue, 210), 65%, 40%, 0.72);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
-
-/* Subtle role flair. */
 .critter--broadcaster .critter__name {
-  background: linear-gradient(hsla(45, 90%, 50%, 0.75), hsla(36, 90%, 45%, 0.75));
+  background: linear-gradient(hsla(45, 90%, 50%, 0.85), hsla(36, 90%, 42%, 0.85));
 }
-.critter--moderator .critter__name {
-  box-shadow: 0 0 0 2px hsla(120, 70%, 45%, 0.6);
+
+.critter__bubble {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  width: max-content;
+  max-width: 170px;
+  padding: 5px 9px;
+  font: 600 12px/1.3 var(--font);
+  color: #1b1830;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(0.85);
+  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.2, 1.4, 0.5, 1);
 }
-.critter--subscriber .critter__name {
-  box-shadow: 0 0 0 2px hsla(265, 80%, 60%, 0.6);
+.critter__bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top-color: #fff;
+}
+.critter__bubble.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
 }
 
 .critter__spark {
   position: absolute;
-  top: -20px;
-  font: 800 14px/1 'Segoe UI', system-ui, sans-serif;
+  top: -18px;
+  font: 800 13px/1 var(--font);
   color: #ffe27a;
   white-space: nowrap;
   opacity: 0;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
-
 .critter--celebrate .critter__spark {
   opacity: 1;
   animation: spark-float 1s ease-in-out infinite;
 }
-.critter--celebrate .critter__body {
-  animation: critter-pop 0.6s ease infinite;
+.critter--celebrate .critter__bubble {
+  display: none;
 }
-
 @keyframes critter-in {
   from {
     opacity: 0;
     transform: scale(0.2) translateY(10px);
   }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
-
-@keyframes critter-pop {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.25);
-  }
-}
-
 @keyframes spark-float {
   0%,
   100% {
@@ -235,11 +585,61 @@ body,
   }
 }
 
+/* ───────────── Übersichtsseite ───────────── */
 .overlay-index {
-  color: #eee;
-  padding: 2rem;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 4rem;
+  color: #eceaf5;
+  background: #14121f;
+  min-height: 100%;
+  box-sizing: border-box;
+  font-size: 16px;
 }
-
+.overlay-index h1 {
+  margin: 0 0 0.3rem;
+  font-size: 2rem;
+}
+.overlay-index p {
+  color: #a9a5bd;
+  line-height: 1.55;
+}
+.overlay-index code {
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: #241f38;
+  color: #d8cffb;
+  font-size: 0.9em;
+}
 .overlay-index a {
-  color: #8ab4f8;
+  color: #b9a2ff;
+}
+.index-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+.index-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid #2c2745;
+  border-radius: 14px;
+  background: #1b172b;
+}
+.index-tile h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.index-tile p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.index-tile__links {
+  display: flex;
+  gap: 0.9rem;
+  margin-top: auto;
+  font-size: 0.9rem;
 }

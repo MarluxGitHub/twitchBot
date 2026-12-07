@@ -153,7 +153,17 @@ func (t *IRCServiceImpl) onShardMessage(shard int, message irc.ChatMessage) {
 	if name == "" {
 		name = message.Sender.Username
 	}
-	t.bus.Publish(events.NewChatActivity(name, roleString(senderPermission(message.Sender))))
+	role := roleString(senderPermission(message.Sender))
+	t.bus.Publish(events.NewChatActivity(name, role))
+	t.bus.Publish(events.NewChatMessage(events.ChatMessage{
+		ID:       message.ID,
+		User:     name,
+		Role:     role,
+		Color:    message.Sender.Color,
+		Text:     message.Text,
+		Emotes:   events.ParseEmotes(message.IRCMessage.Tags["emotes"]),
+		IsAction: message.IsAction,
+	}))
 
 	if strings.HasPrefix(message.Text, "!") {
 		t.commandService.HandleCommand(t, message)

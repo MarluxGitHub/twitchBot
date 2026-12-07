@@ -24,6 +24,9 @@ const (
 	// KindChatActivity is published for every (non-bot) chat message so presence
 	// overlays (the Critter World) can spawn/refresh a per-chatter avatar.
 	KindChatActivity Kind = "chat.activity"
+	// KindChatMessage trägt den Text einer Chatnachricht (inkl. Emotes) für das
+	// Chat-Overlay und Sprechblasen im Critter-Overlay.
+	KindChatMessage Kind = "chat.message"
 	// KindHype is published by !hype to make the overlay react (everyone cheers).
 	KindHype Kind = "hype"
 )
@@ -98,4 +101,28 @@ type Hype struct {
 // NewHype builds a KindHype event stamped now.
 func NewHype(by string) Event {
 	return Event{Kind: KindHype, Payload: Hype{By: by}, Time: time.Now()}
+}
+
+// Emote beschreibt ein Twitch-Emote innerhalb einer Nachricht. Start und End
+// sind Zeichenpositionen (Unicode-Codepoints, End inklusive) im Nachrichtentext.
+type Emote struct {
+	ID    string `json:"id"`
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+}
+
+// ChatMessage ist die Payload für KindChatMessage.
+type ChatMessage struct {
+	ID       string  `json:"id"`
+	User     string  `json:"user"`
+	Role     string  `json:"role"`
+	Color    string  `json:"color"`
+	Text     string  `json:"text"`
+	Emotes   []Emote `json:"emotes,omitempty"`
+	IsAction bool    `json:"isAction,omitempty"`
+}
+
+// NewChatMessage baut ein KindChatMessage-Event.
+func NewChatMessage(m ChatMessage) Event {
+	return Event{Kind: KindChatMessage, Payload: m, Time: time.Now()}
 }
