@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,32 +9,8 @@ import (
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/store"
 
-	"github.com/adeithe/go-twitch/api"
 	"github.com/adeithe/go-twitch/irc"
 )
-
-// fakeIRC captures replies instead of talking to Twitch.
-type fakeIRC struct{ sent []string }
-
-func (f *fakeIRC) Connect(ctx context.Context, token string) error { return nil }
-func (f *fakeIRC) SetToken(token string)                           {}
-func (f *fakeIRC) SendMessage(channel, message string)             { f.sent = append(f.sent, message) }
-
-// fakeAPI returns canned stream info without hitting Helix.
-type fakeAPI struct {
-	info events.StreamStats
-	err  error
-}
-
-func (f *fakeAPI) SetToken(string)     {}
-func (f *fakeAPI) Client() *api.Client { return nil }
-func (f *fakeAPI) StreamInfo(context.Context, string) (events.StreamStats, error) {
-	return f.info, f.err
-}
-func (f *fakeAPI) UserID(context.Context, string) (string, error) { return "123", nil }
-func (f *fakeAPI) LatestFollower(context.Context, string) (events.LatestFollower, bool, error) {
-	return events.LatestFollower{}, false, nil
-}
 
 func msg(text string, perm Permission) irc.ChatMessage {
 	s := irc.ChatSender{Username: "viewer", DisplayName: "Viewer"}
@@ -52,7 +27,7 @@ func msg(text string, perm Permission) irc.ChatMessage {
 	return irc.ChatMessage{Text: text, Channel: "chan", Sender: s}
 }
 
-func newTestService(t *testing.T, api APIService) (CommandService, store.CounterStore, store.CommandStore, events.Bus) {
+func newTestService(t *testing.T, api APIService) (*CommandServiceImpl, store.CounterStore, store.CommandStore, events.Bus) {
 	t.Helper()
 	dir := t.TempDir()
 	counters, err := store.NewJSONCounterStore(filepath.Join(dir, "counters.json"))
@@ -204,15 +179,15 @@ func TestUptimeCommand(t *testing.T) {
 	fake := &fakeIRC{}
 
 	svc.HandleCommand(fake, msg("!uptime", PermEveryone))
-	if len(fake.sent) != 1 || fake.sent[0] != "Live for 1h 30m." {
-		t.Fatalf("uptime sent %v, want [Live for 1h 30m.]", fake.sent)
+	if len(fake.sent) != 1 || fake.sent[0] != "Der Stream läuft seit 1h 30m." {
+		t.Fatalf("uptime sent %v, want [Der Stream läuft seit 1h 30m.]", fake.sent)
 	}
 
 	// Offline path.
 	svcOff, _, _, _ := newTestService(t, &fakeAPI{info: events.StreamStats{Live: false}})
 	off := &fakeIRC{}
 	svcOff.HandleCommand(off, msg("!uptime", PermEveryone))
-	if len(off.sent) != 1 || off.sent[0] != "chan is currently offline." {
+	if len(off.sent) != 1 || off.sent[0] != "chan ist gerade offline." {
 		t.Fatalf("offline uptime sent %v", off.sent)
 	}
 }

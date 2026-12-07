@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -79,5 +80,38 @@ func TestQuoteStore(t *testing.T) {
 	id, text, ok := s2.Random()
 	if !ok || id < 1 || id > 2 {
 		t.Fatalf("Random = (%d, %q, %v), want a valid id in [1,2]", id, text, ok)
+	}
+}
+
+func TestCommandStoreMigratesLegacyFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "commands.json")
+	if err := os.WriteFile(path, []byte(`{"discord":"join us","so":"hi"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewJSONCommandStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := s.Get("discord"); !ok || r != "join us" {
+		t.Fatalf("Get(discord) = (%q, %v)", r, ok)
+	}
+	if c, _ := s.Lookup("so"); c.Response != "hi" || c.Cooldown != 0 || c.Level != "" {
+		t.Fatalf("Lookup(so) = %+v", c)
+	}
+
+	// Optionen setzen, neu laden und prüfen, dass sie bestehen und Set sie behält.
+	if err := s.Put("discord", CustomCommand{Response: "join us", Cooldown: 30, Level: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("discord", "neuer Text"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := NewJSONCommandStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s2.Lookup("discord")
+	if c.Response != "neuer Text" || c.Cooldown != 30 || c.Level != "sub" {
+		t.Fatalf("nach Reload = %+v", c)
 	}
 }

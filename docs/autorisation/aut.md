@@ -31,6 +31,14 @@ lädt nicht – das ist normal). Den Wert von `code` in `config/config.json` unt
 `moderator:read:followers` ist für das Follower-Overlay nötig; der Bot-Account muss
 außerdem **Moderator** im Kanal sein. Ohne beides funktionieren Uptime/Zuschauer weiter.
 
+### Zusätzlich für die automatische Moderation (optional)
+
+Soll der Bot Nachrichten löschen (`moderation.enabled`), muss er **Moderator** sein und
+der Bot-Code braucht zusätzlich die Scopes `moderator:manage:chat_messages` (Löschen)
+und für Timeouts `moderator:manage:banned_users`. Die Scope-Liste der URL oben also um
+`+moderator:manage:chat_messages+moderator:manage:banned_users` erweitern. VIPs,
+Moderatoren und der Broadcaster sind von den Filtern ausgenommen.
+
 ## 2. Kanalinhaber (für Alerts und Broadcaster-Befehle)
 
 Im Browser **mit dem Kanal-Account** eingeloggt öffnen:

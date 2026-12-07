@@ -14,6 +14,7 @@ import (
 
 // stubAPI lets a test control Helix responses and count follower lookups.
 type stubAPI struct {
+	APIService    // nicht benötigte Methoden: nil-Embed, Aufruf wäre ein Testfehler
 	stats         events.StreamStats
 	follower      events.LatestFollower
 	followerOK    bool

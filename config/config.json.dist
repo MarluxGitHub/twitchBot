@@ -19,6 +19,16 @@
             "Mit !commands siehst du, was ich kann."
         ]
     },
+    "moderation": {
+        "enabled": false,
+        "blockLinks": true,
+        "capsMinLength": 15,
+        "capsMaxPercent": 70,
+        "blockedWords": [],
+        "permitSeconds": 60,
+        "timeoutSeconds": 0,
+        "warn": true
+    },
     "log": {
         "level": "info",
         "json": false

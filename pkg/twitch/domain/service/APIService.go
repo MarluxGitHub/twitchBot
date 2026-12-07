@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -47,17 +48,58 @@ type APIService interface {
 	// false when the channel has no followers. Requires the moderator:read:followers
 	// scope and the token's user to be a moderator of (or) the broadcaster.
 	LatestFollower(ctx context.Context, broadcasterID string) (follower events.LatestFollower, ok bool, err error)
+
+	// SetBroadcasterToken setzt das Token des Kanalinhabers für Schreibzugriffe
+	// (Titel/Spiel, Shoutouts, Clips, Followage). Leer = nicht verfügbar.
+	SetBroadcasterToken(token string)
+	// HasBroadcaster meldet, ob ein Broadcaster-Token gesetzt ist.
+	HasBroadcaster() bool
+	// User löst einen Login auf (ID und Anzeigename).
+	User(ctx context.Context, login string) (UserInfo, error)
+	// ChannelInfo liefert Titel und zuletzt gespieltes Spiel – auch offline.
+	ChannelInfo(ctx context.Context, broadcasterID string) (ChannelInfo, error)
+	// SetTitle ändert den Stream-Titel (Scope channel:manage:broadcast).
+	SetTitle(ctx context.Context, broadcasterID, title string) error
+	// SetGame sucht ein Spiel per Name und setzt es; liefert den offiziellen Namen.
+	SetGame(ctx context.Context, broadcasterID, name string) (string, error)
+	// Shoutout löst einen offiziellen Twitch-Shoutout aus (Scope moderator:manage:shoutouts).
+	Shoutout(ctx context.Context, fromID, toID string) error
+	// CreateClip erzeugt einen Clip (Scope clips:edit; Kanal muss live sein).
+	CreateClip(ctx context.Context, broadcasterID string) (clipID string, err error)
+	// FollowedSince liefert, seit wann userID dem Kanal folgt (ok=false: folgt nicht).
+	FollowedSince(ctx context.Context, broadcasterID, userID string) (since time.Time, ok bool, err error)
+	// DeleteChatMessage löscht eine Chatnachricht (Scope moderator:manage:chat_messages
+	// beim Bot, der dafür Moderator sein muss).
+	DeleteChatMessage(ctx context.Context, broadcasterID, moderatorID, messageID string) error
+	// Timeout sperrt userID für seconds Sekunden (Scope moderator:manage:banned_users).
+	Timeout(ctx context.Context, broadcasterID, moderatorID, userID string, seconds int, reason string) error
+}
+
+// UserInfo sind die für den Bot relevanten Nutzerdaten.
+type UserInfo struct {
+	ID          string
+	Login       string
+	DisplayName string
+}
+
+// ChannelInfo beschreibt den aktuellen Kanalzustand (unabhängig von Live-Status).
+type ChannelInfo struct {
+	Title string
+	Game  string
 }
 
 // helixHTTPClient hat ein Timeout; http.DefaultClient hätte keines.
 var helixHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
 type APIServiceImpl struct {
-	config *model.Config
+	config  *model.Config
+	baseURL string // Helix-Basis-URL; überschreibbar für Tests
 
-	mu     sync.RWMutex
-	token  string
-	client *api.Client
+	mu               sync.RWMutex
+	token            string
+	broadcasterToken string
+	client           *api.Client
+	users            map[string]UserInfo // Cache: Login (klein) -> Nutzer
 }
 
 func (t *APIServiceImpl) SetToken(token string) {
@@ -122,8 +164,8 @@ func (t *APIServiceImpl) LatestFollower(ctx context.Context, broadcasterID strin
 	}
 
 	// The go-twitch client has no followers method, so call Helix directly.
-	url := fmt.Sprintf("%s/channels/followers?first=1&broadcaster_id=%s", helixBaseURL, broadcasterID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	endpoint := fmt.Sprintf("%s/channels/followers?first=1&broadcaster_id=%s", t.baseURL, url.QueryEscape(broadcasterID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return events.LatestFollower{}, false, err
 	}
@@ -157,5 +199,5 @@ func (t *APIServiceImpl) LatestFollower(ctx context.Context, broadcasterID strin
 }
 
 func NewAPIService(config *model.Config) APIService {
-	return &APIServiceImpl{config: config}
+	return &APIServiceImpl{config: config, baseURL: helixBaseURL, users: map[string]UserInfo{}}
 }

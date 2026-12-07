@@ -142,7 +142,11 @@ func (t *ChatBotImpl) startBroadcaster(ctx context.Context, wg *sync.WaitGroup) 
 	}
 
 	t.eventSub.SetToken(token)
-	go t.broadcasterOAuth.Run(ctx, func(refreshed string) { t.eventSub.SetToken(refreshed) })
+	t.apiService.SetBroadcasterToken(token)
+	go t.broadcasterOAuth.Run(ctx, func(refreshed string) {
+		t.eventSub.SetToken(refreshed)
+		t.apiService.SetBroadcasterToken(refreshed)
+	})
 
 	wg.Add(1)
 	go func() {
@@ -194,6 +198,11 @@ func NewChatBot() (ChatBot, error) {
 	}
 
 	ircService := service.NewIRCService(config, commandService, bus)
+	if config.Moderation.Enabled {
+		moderation := service.NewModerationService(config, apiService)
+		commandService.SetPermitter(moderation)
+		ircService.SetModeration(moderation)
+	}
 	eventSub := service.NewEventSubService(config, bus, statsService)
 
 	return &ChatBotImpl{

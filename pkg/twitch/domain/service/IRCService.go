@@ -46,6 +46,7 @@ type IRCServiceImpl struct {
 	commandService CommandService
 	bus            events.Bus
 	log            *slog.Logger
+	moderation     ModerationService // optional
 
 	mu     sync.RWMutex
 	token  string
@@ -54,6 +55,10 @@ type IRCServiceImpl struct {
 	sendMu   sync.Mutex // serialisiert Sends und erzwingt minSendGap
 	lastSend time.Time
 }
+
+// SetModeration schaltet die automatische Moderation vor die Nachrichtenverarbeitung.
+// Muss vor Connect aufgerufen werden.
+func (t *IRCServiceImpl) SetModeration(m ModerationService) { t.moderation = m }
 
 func (t *IRCServiceImpl) SetToken(token string) {
 	t.mu.Lock()
@@ -148,6 +153,12 @@ func (t *IRCServiceImpl) onShardMessage(shard int, message irc.ChatMessage) {
 		return
 	}
 
+	// Moderation zuerst: beanstandete Nachrichten erscheinen weder im Chat-Overlay
+	// noch lösen sie Befehle aus.
+	if t.moderation != nil && t.moderation.Check(message, func(text string) { t.SendMessage(message.Channel, text) }) {
+		return
+	}
+
 	// Präsenz für jede Nachricht veröffentlichen: Critter-Overlay, Timer-Zähler.
 	name := message.Sender.DisplayName
 	if name == "" {
@@ -225,7 +236,7 @@ func truncate(s string, n int) string {
 	return string([]rune(s)[:n]) + "…"
 }
 
-func NewIRCService(config *model.Config, commandService CommandService, bus events.Bus) IRCService {
+func NewIRCService(config *model.Config, commandService CommandService, bus events.Bus) *IRCServiceImpl {
 	return &IRCServiceImpl{
 		config:         config,
 		commandService: commandService,
