@@ -4,6 +4,7 @@
         "clientId": "...",
         "clientSecret": "...",
         "authorizationCode": "...",
+        "broadcasterAuthorizationCode": "",
         "channel": "deinkanal"
     },
     "server": {

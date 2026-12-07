@@ -1,6 +1,6 @@
 /config/config.json
-cmd/bot/oAuthConf.json
-oAuthConf.json
+cmd/bot/oAuthConf*.json
+oAuthConf*.json
 /bot.exe
 /main
 /twitchbot

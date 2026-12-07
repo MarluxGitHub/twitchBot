@@ -126,3 +126,49 @@ type ChatMessage struct {
 func NewChatMessage(m ChatMessage) Event {
 	return Event{Kind: KindChatMessage, Payload: m, Time: time.Now()}
 }
+
+// KindAlert wird für Zuschauer-Ereignisse veröffentlicht (Follow, Sub, Cheer, Raid, …),
+// aus EventSub oder per Test-Endpoint, und vom Alert-Overlay angezeigt.
+const KindAlert Kind = "alert"
+
+// AlertType unterscheidet die Art eines Alerts.
+type AlertType string
+
+const (
+	AlertFollow  AlertType = "follow"
+	AlertSub     AlertType = "sub"
+	AlertResub   AlertType = "resub"
+	AlertGiftSub AlertType = "giftsub"
+	AlertCheer   AlertType = "cheer"
+	AlertRaid    AlertType = "raid"
+	AlertRedeem  AlertType = "redeem"
+)
+
+// ValidAlertType meldet, ob t ein bekannter Alert-Typ ist.
+func ValidAlertType(t AlertType) bool {
+	switch t {
+	case AlertFollow, AlertSub, AlertResub, AlertGiftSub, AlertCheer, AlertRaid, AlertRedeem:
+		return true
+	}
+	return false
+}
+
+// Alert ist die Payload für KindAlert.
+type Alert struct {
+	Type AlertType `json:"type"`
+	User string    `json:"user"`
+	// Amount: Bits (cheer), Zuschauer (raid), Anzahl Subs (giftsub), Monate (resub).
+	Amount int `json:"amount,omitempty"`
+	// Tier ist "1", "2", "3" oder "prime".
+	Tier    string `json:"tier,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Reward ist der Titel der eingelösten Kanalpunkte-Belohnung.
+	Reward string `json:"reward,omitempty"`
+	// Test markiert künstlich ausgelöste Alerts.
+	Test bool `json:"test,omitempty"`
+}
+
+// NewAlert baut ein KindAlert-Event.
+func NewAlert(a Alert) Event {
+	return Event{Kind: KindAlert, Payload: a, Time: time.Now()}
+}

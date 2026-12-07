@@ -66,8 +66,24 @@ export function startDemo(onEvent: (ev: BusEvent) => void): () => void {
     emit('latest.follower', { name: `Neu_${(n % 90) + 10}`, total: 483 + n })
   }, 23000)
 
+  const ALERTS = [
+    { type: 'follow', user: 'NeueZuschauerin' },
+    { type: 'sub', user: 'Kevin_42', tier: '1' },
+    { type: 'cheer', user: 'PixelPete', amount: 500, message: 'Cheer500 weiter so!' },
+    { type: 'resub', user: 'Mira', amount: 14, tier: '2', message: 'Schon über ein Jahr dabei 💜' },
+    { type: 'giftsub', user: 'DerDrache', amount: 5, tier: '1' },
+    { type: 'raid', user: 'GrosserStreamer', amount: 42 },
+    { type: 'redeem', user: 'Tobi', reward: 'Trink einen Schluck Wasser' },
+  ]
+  let a = 0
+  const alertTimer = window.setInterval(() => emit('alert', ALERTS[a++ % ALERTS.length]), 9000)
+  const firstAlert = window.setTimeout(() => emit('alert', ALERTS[a++ % ALERTS.length]), 1500)
+
   // Erste Chatter sofort sichtbar machen.
   USERS.slice(0, 4).forEach((u) => emit('chat.activity', { user: u.user, role: u.role }))
 
-  return () => [chat, misc, stats, hype, follow].forEach((id) => window.clearInterval(id))
+  return () => {
+    ;[chat, misc, stats, hype, follow, alertTimer].forEach((id) => window.clearInterval(id))
+    window.clearTimeout(firstAlert)
+  }
 }

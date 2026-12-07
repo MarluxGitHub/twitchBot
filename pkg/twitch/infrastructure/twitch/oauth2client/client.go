@@ -24,7 +24,31 @@ var httpClient = &http.Client{Timeout: requestTimeout}
 
 type OAuth2Client interface {
 	GetOAuth2Token() (*model.OAuth, error)
+	// ExchangeCode tauscht einen beliebigen Authorization-Code (z. B. den des
+	// Broadcasters) gegen ein Token.
+	ExchangeCode(code string) (*model.OAuth, error)
 	RefreshOAuth2Token(*model.OAuth) (*model.OAuth, error)
+	// Validate fragt Login, User-ID und Scopes zu einem Access-Token ab.
+	Validate(accessToken string) (*TokenInfo, error)
+}
+
+// TokenInfo ist die Antwort von id.twitch.tv/oauth2/validate.
+type TokenInfo struct {
+	ClientID  string   `json:"client_id"`
+	Login     string   `json:"login"`
+	UserID    string   `json:"user_id"`
+	Scopes    []string `json:"scopes"`
+	ExpiresIn int      `json:"expires_in"`
+}
+
+// HasScope meldet, ob das Token den Scope besitzt.
+func (t *TokenInfo) HasScope(scope string) bool {
+	for _, s := range t.Scopes {
+		if s == scope {
+			return true
+		}
+	}
+	return false
 }
 
 type OAuth2ClientImpl struct {
@@ -44,16 +68,45 @@ func (t *OAuth2ClientImpl) RefreshOAuth2Token(oauth *model.OAuth) (*model.OAuth,
 }
 
 func (t *OAuth2ClientImpl) GetOAuth2Token() (*model.OAuth, error) {
-	if strings.TrimSpace(t.config.Twitch.AuthorizationCode) == "" {
-		return nil, errors.New("weder oAuthConf.json noch twitch.authorizationCode vorhanden – siehe docs/autorisation/aut.md")
+	return t.ExchangeCode(t.config.Twitch.AuthorizationCode)
+}
+
+func (t *OAuth2ClientImpl) ExchangeCode(code string) (*model.OAuth, error) {
+	if strings.TrimSpace(code) == "" {
+		return nil, errors.New("kein Authorization-Code vorhanden – siehe docs/autorisation/aut.md")
 	}
 	form := url.Values{}
 	form.Set("client_id", t.config.Twitch.ClientID)
 	form.Set("client_secret", t.config.Twitch.ClientSecret)
-	form.Set("code", t.config.Twitch.AuthorizationCode)
+	form.Set("code", code)
 	form.Set("grant_type", "authorization_code")
 	form.Set("redirect_uri", "http://localhost")
 	return doRequest(form)
+}
+
+func (t *OAuth2ClientImpl) Validate(accessToken string) (*TokenInfo, error) {
+	req, err := http.NewRequest(http.MethodGet, "https://id.twitch.tv/oauth2/validate", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "OAuth "+accessToken)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("twitch oauth validate: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var info TokenInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
 }
 
 func doRequest(form url.Values) (*model.OAuth, error) {

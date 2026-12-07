@@ -5,6 +5,8 @@ import { StatsWidget } from './widgets/StatsWidget'
 import { FollowerWidget } from './widgets/FollowerWidget'
 import { GoalWidget } from './widgets/GoalWidget'
 import { ChatWidget } from './widgets/ChatWidget'
+import { AlertWidget } from './widgets/AlertWidget'
+import { EventsWidget } from './widgets/EventsWidget'
 import { CritterWorld } from './widgets/CritterWorld'
 import { applyTheme, isDemo } from './config'
 import './styles.css'
@@ -17,6 +19,8 @@ const OVERLAYS = [
   { path: '/overlay/stats', title: 'Live-Status', text: 'Live-Punkt, Uptime und Zuschauer. show=uptime,viewers,game', size: '520 × 90', el: <StatsWidget /> },
   { path: '/overlay/follower', title: 'Neuester Follower', text: 'Zeigt den letzten Follower mit Einblend-Animation.', size: '480 × 120', el: <FollowerWidget /> },
   { path: '/overlay/goal', title: 'Follower-Ziel', text: 'Fortschrittsbalken. goal=500&label=Ziel', size: '520 × 120', el: <GoalWidget /> },
+  { path: '/overlay/alerts', title: 'Alerts', text: 'Follow, Sub, Cheer, Raid, Kanalpunkte mit Queue und Sound. duration, sound=0, volume, types, minbits', size: '800 × 300', el: <AlertWidget /> },
+  { path: '/overlay/events', title: 'Event-Ticker', text: 'Die letzten Ereignisse als Liste. max=5', size: '420 × 400', el: <EventsWidget /> },
   { path: '/overlay/chat', title: 'Chat', text: 'Chat mit Emotes. max, ttl, commands=1, hide=name', size: '480 × 700', el: <ChatWidget /> },
   { path: '/overlay/critters', title: 'Critter-Welt', text: 'Ein Wesen pro Chatter mit Sprechblase. Reagiert auf !hype und Follows.', size: '1920 × 1080', el: <CritterWorld /> },
 ]

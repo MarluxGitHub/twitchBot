@@ -21,6 +21,10 @@ type TwitchConfig struct {
 	// Frühere Versionen schrieben das Feld als "autorisationCode"; beides wird
 	// beim Laden akzeptiert (siehe ConfigService).
 	AuthorizationCode string `json:"authorizationCode"`
+	// BroadcasterAuthorizationCode ist der einmalige Code des Kanalinhabers
+	// (zweite OAuth-Identität). Ohne ihn laufen EventSub-Alerts und
+	// broadcaster-pflichtige Befehle (!title, !game, !clip, …) nicht.
+	BroadcasterAuthorizationCode string `json:"broadcasterAuthorizationCode"`
 	// Channel wird ohne führendes '#' gespeichert; die IRC-Schicht ergänzt es.
 	Channel string `json:"channel"`
 }

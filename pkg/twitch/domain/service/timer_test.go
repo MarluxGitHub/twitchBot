@@ -33,6 +33,8 @@ func (s *syncIRC) count() int {
 type fixedStats struct{ live bool }
 
 func (f fixedStats) Run(context.Context) {}
+func (f fixedStats) NoteFollower(string) {}
+func (f fixedStats) Refresh()            {}
 func (f fixedStats) Snapshot() StatsSnapshot {
 	return StatsSnapshot{Stream: &events.StreamStats{Live: f.live}}
 }

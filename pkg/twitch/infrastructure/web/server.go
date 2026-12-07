@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
@@ -76,6 +77,7 @@ func (s *server) handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", hub.handleWS)
 	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("POST /api/test-alert", s.handleTestAlert)
 	registerStatic(mux) // build-tag specific: dev placeholder vs embedded SPA
 	return mux
 }
@@ -92,4 +94,31 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(state)
+}
+
+// handleTestAlert löst einen künstlichen Alert aus, um Overlays ohne echtes
+// Ereignis zu testen. Der Content-Type-Zwang (application/json) verhindert, dass
+// beliebige Webseiten im Browser per einfachem Formular-POST Alerts auslösen
+// können: Cross-Origin-JSON-Requests brauchen einen Preflight, den wir nicht
+// freigeben.
+func (s *server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		http.Error(w, "Content-Type muss application/json sein", http.StatusUnsupportedMediaType)
+		return
+	}
+	var a events.Alert
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&a); err != nil {
+		http.Error(w, "ungültiges JSON", http.StatusBadRequest)
+		return
+	}
+	if !events.ValidAlertType(a.Type) {
+		http.Error(w, "unbekannter Alert-Typ", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(a.User) == "" {
+		a.User = "TestUser"
+	}
+	a.Test = true
+	s.bus.Publish(events.NewAlert(a))
+	w.WriteHeader(http.StatusNoContent)
 }

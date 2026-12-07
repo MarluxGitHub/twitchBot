@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEventStream } from '../useEventStream'
 import { numParam } from '../config'
-import type { ChatMessage } from '../types'
+import type { Alert, ChatMessage } from '../types'
 
 const IDLE_MS = 4 * 60 * 1000 // Chatter nach so viel Stille despawnen
 const FLOOR_OFFSET = 92 // Abstand der Katzen-Oberkante vom unteren Bildschirmrand (Sprite + Namensschild)
@@ -27,7 +27,9 @@ interface Critter {
   celebrateUntil: number
   bubbleText: string
   bubbleUntil: number
-  shownBubble: string // zuletzt in den DOM geschriebener Text
+  shownBubble: string
+  sparkText: string // Text über der feiernden Katze
+  shownSpark: string // zuletzt in den DOM geschriebener Text
 }
 
 // hash bildet einen Namen auf eine stabile Zahl ab (gleicher Chatter = gleiche Figur).
@@ -301,6 +303,8 @@ export function CritterWorld() {
       bubbleText: '',
       bubbleUntil: 0,
       shownBubble: '',
+      sparkText: 'Neuer Follower! ✨',
+      shownSpark: 'Neuer Follower! ✨',
     }
     critters.current.set(user, critter)
 
@@ -344,9 +348,23 @@ export function CritterWorld() {
       const p = ev.payload as { name: string }
       if (p.name) {
         const c = spawnOrTouch(p.name, '', now)
+        c.sparkText = 'Neuer Follower! ✨'
         c.celebrateUntil = now + 4500
         c.jumpUntil = now + 1100
       }
+    } else if (ev.kind === 'alert') {
+      // Follows feiern bereits über latest.follower; alle anderen Alerts hier.
+      const p = ev.payload as Alert
+      if (p.type === 'follow' || !p.user) return
+      if (p.type === 'raid') {
+        critters.current.forEach((c) => {
+          c.jumpUntil = now + 1600
+        })
+      }
+      const c = spawnOrTouch(p.user, '', now)
+      c.sparkText = { sub: 'Neuer Sub! 💜', resub: 'Treuer Sub! 💜', giftsub: 'Sub-Spende! 🎁', cheer: 'Bits! 💎', raid: 'Raid! ⚔️', redeem: 'Belohnung! ✨' }[p.type] ?? '✨'
+      c.celebrateUntil = now + 5000
+      c.jumpUntil = now + 1100
     }
   })
 
@@ -402,6 +420,11 @@ export function CritterWorld() {
           node.style.transform = `translate(${c.x}px, ${y - hop - jump}px)`
           node.style.zIndex = String(Math.round(1000 - c.lane * 100))
           node.style.setProperty('--dir', c.vx < 0 ? '-1' : '1')
+          if (c.shownSpark !== c.sparkText) {
+            const spark = node.querySelector<HTMLDivElement>('.critter__spark')
+            if (spark) spark.textContent = c.sparkText
+            c.shownSpark = c.sparkText
+          }
           node.classList.toggle('critter--sitting', sitting)
           node.classList.toggle('critter--celebrate', now < c.celebrateUntil)
 
@@ -448,7 +471,7 @@ export function CritterWorld() {
               <Sprite fur={c.fur} eye={c.eye} variant={c.variant} role={c.role} />
             </div>
             <div className="critter__name">{c.user}</div>
-            <div className="critter__spark">Neuer Follower! ✨</div>
+            <div className="critter__spark">{c.sparkText}</div>
           </div>
         </div>
       ))}

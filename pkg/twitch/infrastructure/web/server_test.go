@@ -92,3 +92,49 @@ func TestServerStateAndBroadcast(t *testing.T) {
 		}
 	}
 }
+
+func TestTestAlertEndpoint(t *testing.T) {
+	counters, err := store.NewJSONCounterStore(filepath.Join(t.TempDir(), "counters.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewBus()
+	ch, unsub := bus.Subscribe()
+	defer unsub()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ts := httptest.NewServer((&server{bus: bus, counters: counters}).handler(ctx))
+	defer ts.Close()
+
+	post := func(contentType, body string) int {
+		t.Helper()
+		res, err := http.Post(ts.URL+"/api/test-alert", contentType, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+
+	if code := post("application/json", `{"type":"cheer","user":"Tester","amount":100}`); code != http.StatusNoContent {
+		t.Fatalf("gültiger Alert: status %d", code)
+	}
+	select {
+	case ev := <-ch:
+		a, ok := ev.Payload.(events.Alert)
+		if !ok || a.Type != events.AlertCheer || a.User != "Tester" || a.Amount != 100 || !a.Test {
+			t.Fatalf("Event = %+v", ev.Payload)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("kein Alert auf dem Bus")
+	}
+
+	// Formular-POSTs (CSRF-Weg) und unbekannte Typen werden abgewiesen.
+	if code := post("application/x-www-form-urlencoded", `type=follow`); code != http.StatusUnsupportedMediaType {
+		t.Errorf("Formular-POST: status %d, want 415", code)
+	}
+	if code := post("application/json", `{"type":"nope"}`); code != http.StatusBadRequest {
+		t.Errorf("unbekannter Typ: status %d, want 400", code)
+	}
+}

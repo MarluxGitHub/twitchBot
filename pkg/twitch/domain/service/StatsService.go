@@ -26,6 +26,11 @@ type StatsService interface {
 	// Run polls until ctx is cancelled. Blocks; run it in a goroutine.
 	Run(ctx context.Context)
 	Snapshot() StatsSnapshot
+	// NoteFollower trägt einen neuen Follower sofort ein (z. B. aus EventSub),
+	// ohne den nächsten Poll abzuwarten, und veröffentlicht ihn auf dem Bus.
+	NoteFollower(name string)
+	// Refresh stößt einen sofortigen Poll an (z. B. bei stream.online/offline).
+	Refresh()
 }
 
 type StatsServiceImpl struct {
@@ -34,6 +39,8 @@ type StatsServiceImpl struct {
 	api      APIService
 	interval time.Duration
 
+	refreshCh chan struct{}
+
 	mu             sync.RWMutex
 	stream         *events.StreamStats
 	latestFollower *events.LatestFollower
@@ -41,10 +48,11 @@ type StatsServiceImpl struct {
 
 func NewStatsService(config *model.Config, bus events.Bus, api APIService) StatsService {
 	return &StatsServiceImpl{
-		config:   config,
-		bus:      bus,
-		api:      api,
-		interval: defaultStatsInterval,
+		config:    config,
+		bus:       bus,
+		api:       api,
+		interval:  defaultStatsInterval,
+		refreshCh: make(chan struct{}, 1),
 	}
 }
 
@@ -62,8 +70,32 @@ func (s *StatsServiceImpl) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.poll(ctx, broadcasterID, &followersDisabled)
+		case <-s.refreshCh:
+			s.poll(ctx, broadcasterID, &followersDisabled)
 		}
 	}
+}
+
+func (s *StatsServiceImpl) Refresh() {
+	select {
+	case s.refreshCh <- struct{}{}:
+	default: // es steht bereits ein Refresh an
+	}
+}
+
+func (s *StatsServiceImpl) NoteFollower(name string) {
+	if name == "" {
+		return
+	}
+	s.mu.Lock()
+	total := 1
+	if s.latestFollower != nil {
+		total = s.latestFollower.Total + 1
+	}
+	f := events.LatestFollower{Name: name, Total: total}
+	s.latestFollower = &f
+	s.mu.Unlock()
+	s.bus.Publish(events.NewLatestFollower(f))
 }
 
 func (s *StatsServiceImpl) Snapshot() StatsSnapshot {

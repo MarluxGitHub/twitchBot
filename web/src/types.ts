@@ -32,3 +32,19 @@ export interface ChatMessage {
   emotes?: Emote[]
   isAction?: boolean
 }
+
+export type AlertType = 'follow' | 'sub' | 'resub' | 'giftsub' | 'cheer' | 'raid' | 'redeem'
+
+export interface Alert {
+  type: AlertType
+  user: string
+  amount?: number
+  tier?: string
+  message?: string
+  reward?: string
+  test?: boolean
+}
+
+export interface RecentAlert extends Alert {
+  time: string
+}

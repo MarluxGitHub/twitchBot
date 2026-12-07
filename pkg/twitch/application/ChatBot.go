@@ -3,9 +3,11 @@ package application
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -34,7 +36,11 @@ type ChatBotImpl struct {
 	oauthService service.OAuth2Service
 	statsService service.StatsService
 	timerService service.TimerService
-	webServer    web.Server
+	// Zweite Identität (Kanalinhaber) für EventSub und broadcaster-pflichtige Helix-Aufrufe.
+	broadcasterOAuth service.OAuth2Service
+	eventSub         service.EventSubService
+	recentAlerts     *events.RecentAlerts
+	webServer        web.Server
 }
 
 // Start wires up shutdown, authenticates, and runs the IRC bot and overlay
@@ -66,7 +72,8 @@ func (t *ChatBotImpl) Start() error {
 	})
 
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	t.startBroadcaster(ctx, &wg)
 
 	go func() {
 		defer wg.Done()
@@ -79,6 +86,11 @@ func (t *ChatBotImpl) Start() error {
 	go func() {
 		defer wg.Done()
 		t.timerService.Run(ctx)
+	}()
+
+	go func() {
+		defer wg.Done()
+		t.recentAlerts.Run(ctx)
 	}()
 
 	go func() {
@@ -96,6 +108,48 @@ func (t *ChatBotImpl) Start() error {
 
 	wg.Wait()
 	return nil
+}
+
+// broadcasterScopes sind die Scopes, die das Broadcaster-Token für alle Features
+// braucht: EventSub-Alerts, Titel/Spiel setzen, Shoutouts, Clips, Followage.
+const broadcasterScopes = "moderator:read:followers channel:read:subscriptions bits:read channel:read:redemptions channel:manage:broadcast moderator:manage:shoutouts clips:edit"
+
+// startBroadcaster richtet die zweite Identität ein und startet EventSub. Fehlt
+// der Broadcaster-Zugang oder schlägt er fehl, läuft der Bot ohne Alerts weiter.
+func (t *ChatBotImpl) startBroadcaster(ctx context.Context, wg *sync.WaitGroup) {
+	log := slog.With("component", "broadcaster")
+	if !t.broadcasterOAuth.Available() {
+		log.Info("Kein Broadcaster-Zugang konfiguriert – EventSub-Alerts und Broadcaster-Befehle sind aus. "+
+			"Mit dem Kanal-Account hier autorisieren und den code als twitch.broadcasterAuthorizationCode eintragen:",
+			"url", "https://id.twitch.tv/oauth2/authorize?response_type=code&client_id="+url.QueryEscape(t.config.Twitch.ClientID)+
+				"&redirect_uri=http://localhost&scope="+url.QueryEscape(broadcasterScopes))
+		return
+	}
+	token, err := t.broadcasterOAuth.Token()
+	if err != nil {
+		log.Warn("Broadcaster-Token nicht verfügbar – EventSub-Alerts sind aus", "err", err)
+		return
+	}
+	info, err := t.broadcasterOAuth.Validate(token)
+	if err != nil {
+		log.Warn("Broadcaster-Token konnte nicht geprüft werden – EventSub-Alerts sind aus", "err", err)
+		return
+	}
+	if !strings.EqualFold(info.Login, t.config.Twitch.Channel) {
+		log.Warn("Das Broadcaster-Token gehört nicht zum konfigurierten Kanal – EventSub-Alerts sind aus",
+			"token_login", info.Login, "channel", t.config.Twitch.Channel)
+		return
+	}
+
+	t.eventSub.SetToken(token)
+	go t.broadcasterOAuth.Run(ctx, func(refreshed string) { t.eventSub.SetToken(refreshed) })
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t.eventSub.Run(ctx, info.UserID, info.Scopes)
+	}()
+	log.Info("Broadcaster verbunden", "login", info.Login)
 }
 
 func NewChatBot() (ChatBot, error) {
@@ -127,21 +181,31 @@ func NewChatBot() (ChatBot, error) {
 	commandService := service.NewCommandService(config, bus, counters, customCommands, quotes, apiService)
 	statsService := service.NewStatsService(config, bus, apiService)
 
-	// /api/state serves counters plus the live stats snapshot for overlay hydration.
+	recentAlerts := events.NewRecentAlerts(bus, 20)
+
+	// /api/state liefert Zähler, Live-Stats und die letzten Alerts zur Overlay-Hydrierung.
 	extraState := func() map[string]any {
 		snap := statsService.Snapshot()
-		return map[string]any{"stream": snap.Stream, "latestFollower": snap.LatestFollower}
+		return map[string]any{
+			"stream":         snap.Stream,
+			"latestFollower": snap.LatestFollower,
+			"recentAlerts":   recentAlerts.Snapshot(),
+		}
 	}
 
 	ircService := service.NewIRCService(config, commandService, bus)
+	eventSub := service.NewEventSubService(config, bus, statsService)
 
 	return &ChatBotImpl{
-		config:       config,
-		ircService:   ircService,
-		timerService: service.NewTimerService(config, bus, statsService, ircService),
-		apiService:   apiService,
-		oauthService: service.NewOAuth2Service(config, configService),
-		statsService: statsService,
-		webServer:    web.NewServer(config, bus, counters, extraState),
+		config:           config,
+		ircService:       ircService,
+		timerService:     service.NewTimerService(config, bus, statsService, ircService),
+		broadcasterOAuth: service.NewBroadcasterOAuth2Service(config, configService),
+		eventSub:         eventSub,
+		recentAlerts:     recentAlerts,
+		apiService:       apiService,
+		oauthService:     service.NewOAuth2Service(config, configService),
+		statsService:     statsService,
+		webServer:        web.NewServer(config, bus, counters, extraState),
 	}, nil
 }

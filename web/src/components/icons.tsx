@@ -40,3 +40,33 @@ export const CrownIcon = (p: P) => (
     <path d="M3 8l4.500 4L12 5l4.500 7L21 8l-2 11H5L3 8Z" />
   </svg>
 )
+
+export const StarIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 2l3.090 6.260L22 9.270l-5 4.870 1.180 6.880L12 17.770l-6.180 3.250L7 14.140 2 9.270l6.910-1.010L12 2z" />
+  </svg>
+)
+
+export const GiftIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M20 7h-2.180A3 3 0 0 0 12 4.500 3 3 0 0 0 6.180 7H4a1 1 0 0 0-1 1v3h18V8a1 1 0 0 0-1-1ZM9 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM4 13v6a2 2 0 0 0 2 2h5v-8H4Zm9 0v8h5a2 2 0 0 0 2-2v-6h-7Z" />
+  </svg>
+)
+
+export const BitsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 2 3 9.500 12 22l9-12.500L12 2Zm0 4.200 4.800 4H7.200L12 6.200Z" />
+  </svg>
+)
+
+export const RaidIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 12l7-7v4h11v6H10v4L3 12Z" />
+  </svg>
+)
+
+export const SparkleIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 2l2.400 7.600L22 12l-7.600 2.400L12 22l-2.400-7.600L2 12l7.600-2.400L12 2Z" />
+  </svg>
+)

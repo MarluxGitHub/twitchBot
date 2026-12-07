@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 )
@@ -23,20 +24,38 @@ var configSearchPaths = []string{
 	filepath.Join("..", "..", "config", "config.json"),
 }
 
-// oauthSearchPaths sind die Orte, an denen oAuthConf.json gesucht wird (zuerst
+// oauthFileName liefert den Dateinamen der Token-Datei einer Identität: der Bot
+// nutzt oAuthConf.json, weitere Identitäten (z. B. "broadcaster") oAuthConf.<name>.json.
+func oauthFileName(identity string) string {
+	if identity == "" {
+		return oAuthConfFile
+	}
+	return "oAuthConf." + identity + ".json"
+}
+
+// oauthSearchPaths sind die Orte, an denen die Token-Datei gesucht wird (zuerst
 // das Arbeitsverzeichnis, dann cmd/bot/).
-var oauthSearchPaths = []string{oAuthConfFile, filepath.Join("cmd", "bot", oAuthConfFile)}
+func oauthSearchPaths(identity string) []string {
+	name := oauthFileName(identity)
+	return []string{name, filepath.Join("cmd", "bot", name)}
+}
 
 type ConfigService interface {
 	LoadConfig() (*model.Config, error)
+	// GetOAuth2Config/WriteOAuth2Config betreffen die Token-Datei des Bots.
 	GetOAuth2Config() (*model.OAuth, error)
 	WriteOAuth2Config(oauth2 *model.OAuth) error
+	// GetOAuthFor/WriteOAuthFor betreffen die Token-Datei einer benannten
+	// Identität ("" = Bot, "broadcaster" = Kanalinhaber).
+	GetOAuthFor(identity string) (*model.OAuth, error)
+	WriteOAuthFor(identity string, oauth2 *model.OAuth) error
 }
 
 type ConfigServiceImpl struct {
-	// oauthPath ist der Pfad, aus dem das Token zuletzt gelesen wurde; dorthin
-	// wird auch zurückgeschrieben. Leer = noch keine Datei gefunden.
-	oauthPath string
+	mu sync.Mutex
+	// oauthPaths merkt sich je Identität den Pfad, aus dem das Token zuletzt
+	// gelesen wurde; dorthin wird auch zurückgeschrieben.
+	oauthPaths map[string]string
 }
 
 func (t *ConfigServiceImpl) LoadConfig() (*model.Config, error) {
@@ -85,8 +104,14 @@ func (t *ConfigServiceImpl) LoadConfig() (*model.Config, error) {
 	return &config, nil
 }
 
-func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) {
-	for _, p := range oauthSearchPaths {
+func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) { return t.GetOAuthFor("") }
+
+func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
+	return t.WriteOAuthFor("", oauth2)
+}
+
+func (t *ConfigServiceImpl) GetOAuthFor(identity string) (*model.OAuth, error) {
+	for _, p := range oauthSearchPaths(identity) {
 		data, err := os.ReadFile(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -98,19 +123,26 @@ func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) {
 		if err := json.Unmarshal(data, &oauth2); err != nil {
 			return nil, fmt.Errorf("%s ist kein gültiges JSON: %w", p, err)
 		}
-		t.oauthPath = p
+		t.mu.Lock()
+		if t.oauthPaths == nil {
+			t.oauthPaths = map[string]string{}
+		}
+		t.oauthPaths[identity] = p
+		t.mu.Unlock()
 		return &oauth2, nil
 	}
 	// Noch kein Token gespeichert: erster Start.
 	return nil, nil
 }
 
-// WriteOAuth2Config speichert das Token atomar (temp + rename) mit Rechten 0600,
+// WriteOAuthFor speichert das Token atomar (temp + rename) mit Rechten 0600,
 // da die Datei Zugangsdaten enthält.
-func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
-	path := t.oauthPath
+func (t *ConfigServiceImpl) WriteOAuthFor(identity string, oauth2 *model.OAuth) error {
+	t.mu.Lock()
+	path := t.oauthPaths[identity]
+	t.mu.Unlock()
 	if path == "" {
-		path = oAuthConfFile
+		path = oauthFileName(identity)
 	}
 	data, err := json.MarshalIndent(map[string]any{
 		"accessToken":  oauth2.AccessToken,
@@ -141,7 +173,12 @@ func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		return err
 	}
-	t.oauthPath = path
+	t.mu.Lock()
+	if t.oauthPaths == nil {
+		t.oauthPaths = map[string]string{}
+	}
+	t.oauthPaths[identity] = path
+	t.mu.Unlock()
 	return nil
 }
 
