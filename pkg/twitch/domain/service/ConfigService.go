@@ -2,22 +2,30 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
+	"io/fs"
 	"os"
-	"strings"
+	"path/filepath"
 
-	"github.com/spf13/viper"
+	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 )
 
 const (
 	oAuthConfFile = "oAuthConf.json"
+	// configEnv überschreibt den Suchpfad der config.json.
+	configEnv = "TWITCHBOT_CONFIG"
 )
 
-// oauthConfigPath is the path the OAuth token file was last read from / will be
-// written to. It is updated by GetOAuth2Config when it falls back to the
-// alternate location so writes go to the same place.
-var oauthConfigPath = oAuthConfFile
+// configSearchPaths sind die Orte, an denen config.json gesucht wird.
+var configSearchPaths = []string{
+	filepath.Join("config", "config.json"),
+	filepath.Join("..", "..", "config", "config.json"),
+}
+
+// oauthSearchPaths sind die Orte, an denen oAuthConf.json gesucht wird (zuerst
+// das Arbeitsverzeichnis, dann cmd/bot/).
+var oauthSearchPaths = []string{oAuthConfFile, filepath.Join("cmd", "bot", oAuthConfFile)}
 
 type ConfigService interface {
 	LoadConfig() (*model.Config, error)
@@ -26,77 +34,114 @@ type ConfigService interface {
 }
 
 type ConfigServiceImpl struct {
+	// oauthPath ist der Pfad, aus dem das Token zuletzt gelesen wurde; dorthin
+	// wird auch zurückgeschrieben. Leer = noch keine Datei gefunden.
+	oauthPath string
 }
 
 func (t *ConfigServiceImpl) LoadConfig() (*model.Config, error) {
-	viper.SetConfigName("config")
-	viper.SetConfigType("json")
-	viper.AddConfigPath("./config")
-	viper.AddConfigPath("../../config")
+	paths := configSearchPaths
+	if p := os.Getenv(configEnv); p != "" {
+		paths = []string{p}
+	}
+
+	var data []byte
+	var found string
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			data, found = b, p
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("config %s lesen: %w", p, err)
+		}
+	}
+	if found == "" {
+		return nil, fmt.Errorf("keine config.json gefunden (gesucht: %v) – Vorlage: config/config.json.dist", paths)
+	}
 
 	var config model.Config
-	if err := viper.ReadInConfig(); err != nil {
-		return nil, err
+	if err := json.Unmarshal(data, &config); err != nil {
+		return nil, fmt.Errorf("config %s ist kein gültiges JSON: %w", found, err)
 	}
 
-	if err := viper.Unmarshal(&config); err != nil {
-		return nil, err
+	// Abwärtskompatibilität: das Feld hieß früher "autorisationCode".
+	if config.Twitch.AuthorizationCode == "" {
+		var legacy struct {
+			Twitch struct {
+				Code string `json:"autorisationCode"`
+			} `json:"twitch"`
+		}
+		if json.Unmarshal(data, &legacy) == nil {
+			config.Twitch.AuthorizationCode = legacy.Twitch.Code
+		}
 	}
 
-	// Normalize the channel to a bare name; the IRC layer adds the leading '#'.
-	config.Twitch.Channel = strings.TrimPrefix(config.Twitch.Channel, "#")
-
+	config.Normalize()
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
 	return &config, nil
 }
 
 func (t *ConfigServiceImpl) GetOAuth2Config() (*model.OAuth, error) {
-	viper.SetConfigFile(oauthConfigPath)
-
-	if err := viper.ReadInConfig(); err != nil {
-		// Wenn die Konfigurationsdatei nicht existiert, teste anderen Pfad
-		oauthConfigPath = "cmd/bot/" + oAuthConfFile
-		viper.SetConfigFile(oauthConfigPath)
-
-		if err := viper.ReadInConfig(); err != nil {
-			fmt.Printf("config not found")
-
-			// Wenn die Konfigurationsdatei nicht existiert, gib nil zurück
-			return nil, nil
+	for _, p := range oauthSearchPaths {
+		data, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return nil, fmt.Errorf("%s lesen: %w", p, err)
+		}
+		var oauth2 model.OAuth
+		if err := json.Unmarshal(data, &oauth2); err != nil {
+			return nil, fmt.Errorf("%s ist kein gültiges JSON: %w", p, err)
+		}
+		t.oauthPath = p
+		return &oauth2, nil
 	}
-
-	var oauth2 model.OAuth
-
-	if err := viper.Unmarshal(&oauth2); err != nil {
-		return nil, err
-	}
-
-	return &oauth2, nil
+	// Noch kein Token gespeichert: erster Start.
+	return nil, nil
 }
 
+// WriteOAuth2Config speichert das Token atomar (temp + rename) mit Rechten 0600,
+// da die Datei Zugangsdaten enthält.
 func (t *ConfigServiceImpl) WriteOAuth2Config(oauth2 *model.OAuth) error {
-	// Erstelle eine Map, die dem gewünschten JSON-Format entspricht
-	data := map[string]any{
+	path := t.oauthPath
+	if path == "" {
+		path = oAuthConfFile
+	}
+	data, err := json.MarshalIndent(map[string]any{
 		"accessToken":  oauth2.AccessToken,
 		"refreshToken": oauth2.RefreshToken,
 		"expiresIn":    oauth2.ExpiresIn,
-	}
-
-	// Schreibe die Map direkt in die Datei
-	// Wir verwenden hier die Standardbibliothek, um das Format exakt zu steuern
-	// In denselben Pfad schreiben, aus dem auch gelesen wurde (siehe GetOAuth2Config)
-	file, err := os.Create(oauthConfigPath)
+	}, "", "  ")
 	if err != nil {
 		return err
 	}
-	defer file.Close()
 
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(data); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".oauth-*.tmp")
+	if err != nil {
 		return err
 	}
-
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op nach erfolgreichem Rename
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	t.oauthPath = path
 	return nil
 }
 

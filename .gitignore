@@ -1,7 +1,10 @@
 /config/config.json
 cmd/bot/oAuthConf.json
-/bot.exe
 oAuthConf.json
+/bot.exe
+/main
+/twitchbot
+.DS_Store
 /CLAUDE.md
 
 # Runtime state (persisted counters etc.)

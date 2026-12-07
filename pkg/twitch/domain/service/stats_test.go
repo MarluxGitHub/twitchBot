@@ -95,7 +95,7 @@ func TestStatsPollPublishesOnChange(t *testing.T) {
 func TestStatsFollowerDegrade(t *testing.T) {
 	api := &stubAPI{
 		stats:       events.StreamStats{Live: false},
-		followerErr: errors.New("401 missing scope"),
+		followerErr: &HelixStatusError{Endpoint: "channels/followers", Status: 403, Body: "missing scope"},
 	}
 	bus := events.NewBus()
 	s := newStatsService(api, bus)
@@ -103,11 +103,29 @@ func TestStatsFollowerDegrade(t *testing.T) {
 
 	s.poll(context.Background(), "42", &disabled)
 	if !disabled {
-		t.Fatal("expected follower polling to be disabled after an error")
+		t.Fatal("expected follower polling to be disabled after a 403")
 	}
 	calls := api.followerCalls
 	s.poll(context.Background(), "42", &disabled)
 	if api.followerCalls != calls {
 		t.Fatalf("LatestFollower called again after disable (%d -> %d)", calls, api.followerCalls)
+	}
+}
+
+func TestStatsFollowerKeepsPollingOnTransientError(t *testing.T) {
+	api := &stubAPI{
+		stats:       events.StreamStats{Live: false},
+		followerErr: errors.New("connection reset"),
+	}
+	s := newStatsService(api, events.NewBus())
+	disabled := false
+
+	s.poll(context.Background(), "42", &disabled)
+	if disabled {
+		t.Fatal("ein vorübergehender Fehler darf die Follower-Abfrage nicht dauerhaft abschalten")
+	}
+	s.poll(context.Background(), "42", &disabled)
+	if api.followerCalls != 2 {
+		t.Fatalf("LatestFollower calls = %d, want 2", api.followerCalls)
 	}
 }

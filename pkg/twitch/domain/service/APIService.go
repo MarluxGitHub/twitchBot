@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"marluxGitHub/twitchbot/pkg/twitch/domain/events"
 	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
@@ -16,6 +17,17 @@ import (
 )
 
 const helixBaseURL = "https://api.twitch.tv/helix"
+
+// HelixStatusError ist ein Nicht-200-Ergebnis eines direkten Helix-Aufrufs.
+type HelixStatusError struct {
+	Endpoint string
+	Status   int
+	Body     string
+}
+
+func (e *HelixStatusError) Error() string {
+	return fmt.Sprintf("%s: status %d: %s", e.Endpoint, e.Status, e.Body)
+}
 
 // APIService wraps the Twitch Helix client. The token can be rotated at runtime
 // (the OAuth refresh loop calls SetToken with each new access token).
@@ -36,6 +48,9 @@ type APIService interface {
 	// scope and the token's user to be a moderator of (or) the broadcaster.
 	LatestFollower(ctx context.Context, broadcasterID string) (follower events.LatestFollower, ok bool, err error)
 }
+
+// helixHTTPClient hat ein Timeout; http.DefaultClient hätte keines.
+var helixHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
 type APIServiceImpl struct {
 	config *model.Config
@@ -115,7 +130,7 @@ func (t *APIServiceImpl) LatestFollower(ctx context.Context, broadcasterID strin
 	req.Header.Set("Client-Id", t.config.Twitch.ClientID)
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := helixHTTPClient.Do(req)
 	if err != nil {
 		return events.LatestFollower{}, false, err
 	}
@@ -123,7 +138,7 @@ func (t *APIServiceImpl) LatestFollower(ctx context.Context, broadcasterID strin
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return events.LatestFollower{}, false, fmt.Errorf("channels/followers: status %d: %s", resp.StatusCode, body)
+		return events.LatestFollower{}, false, &HelixStatusError{Endpoint: "channels/followers", Status: resp.StatusCode, Body: string(body)}
 	}
 
 	var out struct {

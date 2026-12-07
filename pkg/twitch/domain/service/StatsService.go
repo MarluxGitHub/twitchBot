@@ -2,7 +2,8 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -88,7 +89,7 @@ func (s *StatsServiceImpl) resolveBroadcasterID(ctx context.Context) string {
 		case <-time.After(5 * time.Second):
 		}
 	}
-	fmt.Println("stats: could not resolve broadcaster id; latest-follower polling disabled")
+	slog.Warn("Broadcaster-ID nicht auflösbar, Follower-Abfrage deaktiviert", "component", "stats")
 	return ""
 }
 
@@ -111,10 +112,17 @@ func (s *StatsServiceImpl) poll(ctx context.Context, broadcasterID string, follo
 	}
 	follower, ok, err := s.api.LatestFollower(cctx, broadcasterID)
 	if err != nil {
-		// Most likely a missing scope (moderator:read:followers) or the bot is
-		// not a moderator. Log once and stop trying.
-		fmt.Printf("stats: latest follower unavailable, disabling (needs moderator:read:followers + bot as mod): %v\n", err)
-		*followersDisabled = true
+		var statusErr *HelixStatusError
+		if errors.As(err, &statusErr) && statusErr.Status == 403 {
+			// Dauerhaftes Problem: Scope moderator:read:followers fehlt oder der
+			// Bot ist kein Moderator. Weitere Versuche wären sinnlos.
+			slog.Warn("Letzter Follower nicht verfügbar, Abfrage deaktiviert (benötigt Scope moderator:read:followers und den Bot als Moderator)", "component", "stats", "err", err)
+			*followersDisabled = true
+		} else {
+			// Vermutlich ein vorübergehender Fehler (Netzwerk, 5xx, abgelaufenes
+			// Token) – beim nächsten Poll erneut versuchen.
+			slog.Warn("Follower-Abfrage fehlgeschlagen, neuer Versuch beim nächsten Poll", "component", "stats", "err", err)
+		}
 		return
 	}
 	if !ok {

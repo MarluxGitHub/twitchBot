@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -51,7 +52,7 @@ func (s *server) Run(ctx context.Context) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		fmt.Printf("Overlay server listening on http://%s\n", s.addr)
+		slog.Info("Overlay-Server gestartet", "component", "web", "url", "http://"+s.addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}

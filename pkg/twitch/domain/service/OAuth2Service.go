@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -52,7 +52,11 @@ func (t *OAuth2ServiceImpl) Token() (string, error) {
 		return "", err
 	}
 
-	t.configService.WriteOAuth2Config(result)
+	if err := t.configService.WriteOAuth2Config(result); err != nil {
+		// Nicht fatal: der Bot läuft mit dem Token im Speicher weiter, verliert
+		// aber beim Neustart den Refresh-Token.
+		slog.Error("oauth: Token konnte nicht gespeichert werden", "component", "oauth", "err", err)
+	}
 	t.mu.Lock()
 	t.current = result
 	t.mu.Unlock()
@@ -60,40 +64,50 @@ func (t *OAuth2ServiceImpl) Token() (string, error) {
 }
 
 func (t *OAuth2ServiceImpl) Run(ctx context.Context, onRefresh func(token string)) {
+	const retryDelay = time.Minute
+
+	wait := t.nextRefreshIn()
 	for {
-		t.mu.Lock()
-		expiresIn := t.current.ExpiresIn
-		refreshToken := t.current.RefreshToken
-		t.mu.Unlock()
-
-		wait := time.Duration(expiresIn)*time.Second - refreshLead
-		if wait < time.Minute {
-			wait = time.Minute
-		}
-
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
 
+		t.mu.Lock()
+		refreshToken := t.current.RefreshToken
+		t.mu.Unlock()
+
 		refreshed, err := t.oauth2Client.RefreshOAuth2Token(&model.OAuth{RefreshToken: refreshToken})
 		if err != nil {
-			fmt.Printf("oauth: token refresh failed: %v (retrying in 1m)\n", err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Minute):
-			}
+			// Kurzer Retry, statt wieder die komplette Laufzeit abzuwarten – sonst
+			// läuft das Token vor dem nächsten Versuch ab.
+			slog.Warn("oauth: Token-Refresh fehlgeschlagen, neuer Versuch in 1 Minute", "component", "oauth", "err", err)
+			wait = retryDelay
 			continue
 		}
 
-		t.configService.WriteOAuth2Config(refreshed)
+		if err := t.configService.WriteOAuth2Config(refreshed); err != nil {
+			slog.Error("oauth: Token konnte nicht gespeichert werden", "component", "oauth", "err", err)
+		}
 		t.mu.Lock()
 		t.current = refreshed
 		t.mu.Unlock()
+		slog.Info("oauth: Token erneuert", "component", "oauth", "expiresIn", refreshed.ExpiresIn)
 		onRefresh(refreshed.AccessToken)
+		wait = t.nextRefreshIn()
 	}
+}
+
+// nextRefreshIn berechnet, wann das aktuelle Token erneuert werden soll.
+func (t *OAuth2ServiceImpl) nextRefreshIn() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	wait := time.Duration(t.current.ExpiresIn)*time.Second - refreshLead
+	if wait < time.Minute {
+		wait = time.Minute
+	}
+	return wait
 }
 
 func NewOAuth2Service(

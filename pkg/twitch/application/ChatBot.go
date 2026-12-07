@@ -2,7 +2,7 @@ package application
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,6 +33,7 @@ type ChatBotImpl struct {
 	apiService   service.APIService
 	oauthService service.OAuth2Service
 	statsService service.StatsService
+	timerService service.TimerService
 	webServer    web.Server
 }
 
@@ -52,7 +53,7 @@ func (t *ChatBotImpl) Start() error {
 	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP)
 	go func() {
 		<-sc
-		fmt.Println("Shutting down…")
+		slog.Info("Fahre herunter …")
 		cancel()
 	}()
 
@@ -65,14 +66,19 @@ func (t *ChatBotImpl) Start() error {
 	})
 
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 
 	go func() {
 		defer wg.Done()
 		if err := t.ircService.Connect(ctx, token); err != nil {
-			fmt.Printf("irc: %v\n", err)
+			slog.Error("IRC beendet", "component", "irc", "err", err)
 			cancel()
 		}
+	}()
+
+	go func() {
+		defer wg.Done()
+		t.timerService.Run(ctx)
 	}()
 
 	go func() {
@@ -83,7 +89,7 @@ func (t *ChatBotImpl) Start() error {
 	go func() {
 		defer wg.Done()
 		if err := t.webServer.Run(ctx); err != nil {
-			fmt.Printf("web: %v\n", err)
+			slog.Error("Overlay-Server beendet", "component", "web", "err", err)
 			cancel()
 		}
 	}()
@@ -99,6 +105,8 @@ func NewChatBot() (ChatBot, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	setupLogging(config.Log)
 
 	bus := events.NewBus()
 
@@ -125,9 +133,12 @@ func NewChatBot() (ChatBot, error) {
 		return map[string]any{"stream": snap.Stream, "latestFollower": snap.LatestFollower}
 	}
 
+	ircService := service.NewIRCService(config, commandService, bus)
+
 	return &ChatBotImpl{
 		config:       config,
-		ircService:   service.NewIRCService(config, commandService, bus),
+		ircService:   ircService,
+		timerService: service.NewTimerService(config, bus, statsService, ircService),
 		apiService:   apiService,
 		oauthService: service.NewOAuth2Service(config, configService),
 		statsService: statsService,

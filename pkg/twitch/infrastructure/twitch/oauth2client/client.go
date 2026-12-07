@@ -2,16 +2,25 @@ package oauth2client
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
+
+	"marluxGitHub/twitchbot/pkg/twitch/domain/model"
 )
 
 const (
 	oauth2TokenUrl = "https://id.twitch.tv/oauth2/token"
+	requestTimeout = 15 * time.Second
 )
+
+// httpClient hat ein Timeout, damit ein hängender Token-Endpoint den Bot nicht
+// dauerhaft blockiert (http.DefaultClient hätte keines).
+var httpClient = &http.Client{Timeout: requestTimeout}
 
 type OAuth2Client interface {
 	GetOAuth2Token() (*model.OAuth, error)
@@ -22,89 +31,69 @@ type OAuth2ClientImpl struct {
 	config *model.Config
 }
 
-func (t *OAuth2ClientImpl) formEncode(data map[string]string) string {
-	form := ""
-	for k, v := range data {
-		if form != "" {
-			form += "&"
-		}
-		form += k + "=" + v
-	}
-
-	return form
-}
-
 func (t *OAuth2ClientImpl) RefreshOAuth2Token(oauth *model.OAuth) (*model.OAuth, error) {
-	// Die Daten für die Anfrage als x-www-form-urlencoded kodieren
-	data := make(map[string]string)
-	data["client_id"] = t.config.Twitch.ClientID
-	data["client_secret"] = t.config.Twitch.ClientSecret
-	data["grant_type"] = "refresh_token"
-	data["refresh_token"] = oauth.RefreshToken
-
-	form := t.formEncode(data)
-
+	if oauth == nil || oauth.RefreshToken == "" {
+		return nil, errors.New("kein Refresh-Token vorhanden – oAuthConf.json löschen und neu autorisieren (docs/autorisation/aut.md)")
+	}
+	form := url.Values{}
+	form.Set("client_id", t.config.Twitch.ClientID)
+	form.Set("client_secret", t.config.Twitch.ClientSecret)
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", oauth.RefreshToken)
 	return doRequest(form)
-
 }
 
 func (t *OAuth2ClientImpl) GetOAuth2Token() (*model.OAuth, error) {
-	// Die Daten für die Anfrage als x-www-form-urlencoded kodieren
-	data := make(map[string]string)
-	data["client_id"] = t.config.Twitch.ClientID
-	data["client_secret"] = t.config.Twitch.ClientSecret
-	data["code"] = t.config.Twitch.AuthorizationCode
-	data["grant_type"] = "authorization_code"
-	data["redirect_uri"] = "http://localhost"
-
-	form := t.formEncode(data)
-
+	if strings.TrimSpace(t.config.Twitch.AuthorizationCode) == "" {
+		return nil, errors.New("weder oAuthConf.json noch twitch.authorizationCode vorhanden – siehe docs/autorisation/aut.md")
+	}
+	form := url.Values{}
+	form.Set("client_id", t.config.Twitch.ClientID)
+	form.Set("client_secret", t.config.Twitch.ClientSecret)
+	form.Set("code", t.config.Twitch.AuthorizationCode)
+	form.Set("grant_type", "authorization_code")
+	form.Set("redirect_uri", "http://localhost")
 	return doRequest(form)
-
 }
 
-func doRequest(form string) (*model.OAuth, error) {
-	req, err := http.NewRequest("POST", oauth2TokenUrl, io.NopCloser(strings.NewReader(form)))
+func doRequest(form url.Values) (*model.OAuth, error) {
+	req, err := http.NewRequest(http.MethodPost, oauth2TokenUrl, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
-
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
-
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
 	}
 
-	// Twitch returns a JSON error body (e.g. invalid/expired refresh token) with
-	// a non-2xx status but no token fields. Surface it instead of silently
-	// returning an empty token.
+	// Twitch liefert bei Fehlern (z. B. ungültiger Refresh-Token) JSON ohne
+	// Token-Felder und einen Nicht-2xx-Status. Das geben wir als Fehler weiter,
+	// statt stillschweigend ein leeres Token zurückzugeben.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("twitch oauth token request failed: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	var oauth2Response OAuth2Response
-	err = json.Unmarshal(body, &oauth2Response)
-
-	if err != nil {
+	var out OAuth2Response
+	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
-
-	oauth := model.OAuth{
-		AccessToken:  oauth2Response.AccessToken,
-		RefreshToken: oauth2Response.RefreshToken,
-		ExpiresIn:    oauth2Response.ExpiresIn,
+	if out.AccessToken == "" {
+		return nil, errors.New("twitch oauth: Antwort enthielt kein access_token")
 	}
 
-	return &oauth, nil
+	return &model.OAuth{
+		AccessToken:  out.AccessToken,
+		RefreshToken: out.RefreshToken,
+		ExpiresIn:    out.ExpiresIn,
+	}, nil
 }
 
 func NewOAuth2Client(config *model.Config) OAuth2Client {

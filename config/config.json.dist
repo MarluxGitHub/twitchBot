@@ -1,19 +1,25 @@
 {
     "twitch": {
-        "username": "...",
+        "username": "NameDesBotAccounts",
         "clientId": "...",
         "clientSecret": "...",
         "authorizationCode": "...",
-        "channel": "..."
+        "channel": "deinkanal"
     },
     "server": {
         "port": 8080
     },
     "timers": {
         "intervalSeconds": 600,
+        "minChatMessages": 5,
+        "onlyWhenLive": true,
         "messages": [
-            "Don't forget to follow if you're enjoying the stream!",
-            "Type !commands to see what I can do."
+            "Gefällt dir der Stream? Lass gern einen Follow da 💜",
+            "Mit !commands siehst du, was ich kann."
         ]
+    },
+    "log": {
+        "level": "info",
+        "json": false
     }
 }
